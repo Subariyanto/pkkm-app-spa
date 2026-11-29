@@ -493,6 +493,9 @@
         success: true,
         total: o.data.total || 0,
         unused: o.data.unused || 0,
+        // API menyebutnya `activated`, sedangkan UI memakai label `used`.
+        // Normalisasi di sini agar kartu "Sudah Digunakan" tidak selalu 0.
+        used: o.data.activated || 0,
         activated: o.data.activated || 0,
         revoked: o.data.revoked || 0,
       };
