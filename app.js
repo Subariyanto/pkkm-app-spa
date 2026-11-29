@@ -4888,6 +4888,35 @@ route('#/backup', (root) => {
   });
 });
 
+// --- Hapus Semua Data -----------------------------------------
+// Halaman terpisah agar tindakan destruktif tidak mudah terpencet dari daftar data.
+route('#/hapus-data', (root) => {
+  root.innerHTML = `
+    <div class="page-header"><h5><i class="bi bi-trash3"></i> Hapus Semua Data</h5></div>
+    <div class="card border-danger">
+      <div class="card-body">
+        <div class="alert alert-danger mb-3">
+          <strong><i class="bi bi-exclamation-triangle-fill"></i> Peringatan!</strong><br>
+          Fitur ini akan menghapus seluruh data PKKM pada perangkat ini, termasuk data kepala madrasah,
+          periode, penilaian, skor, bukti dukung, dan pengaturan. Tindakan ini tidak dapat diurungkan.
+        </div>
+        <p>Jumlah data saat ini: <strong>${Kamad.list().length}</strong> kepala madrasah dan <strong>${Penilaian.list().length}</strong> penilaian.</p>
+        <div class="d-flex flex-wrap gap-2">
+          <a href="#/backup" class="btn btn-outline-primary"><i class="bi bi-download"></i> Backup Data Dahulu</a>
+          <button class="btn btn-danger" id="btnWipeDataPage"><i class="bi bi-trash3"></i> Hapus Semua Data</button>
+          <a href="#/" class="btn btn-light">Batal</a>
+        </div>
+      </div>
+    </div>`;
+  $('#btnWipeDataPage').addEventListener('click', () => {
+    if (!confirmAction('Hapus SEMUA data PKKM pada perangkat ini? Tindakan ini tidak bisa diurungkan.')) return;
+    if (!confirmAction('Konfirmasi terakhir: semua data kepala madrasah, penilaian, skor, bukti, dan pengaturan akan dihapus permanen. Lanjutkan?')) return;
+    wipeAll();
+    toast('Semua data PKKM berhasil dihapus.');
+    setTimeout(() => navigate('#/'), 600);
+  });
+});
+
 // --- Pengaturan ------------------------------------------------
 route('#/pengaturan', (root) => {
   const bobot = Meta.bobot();
