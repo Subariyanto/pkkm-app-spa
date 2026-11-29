@@ -257,11 +257,18 @@
   // ================================================================
   // FILTER + SEARCH + SORT
   // ================================================================
+  // Status server adalah sumber utama; perangkat legacy bisa kosong
+  // meskipun kode sudah terhubung dengan akun pengguna baru.
+  function codeIsUsed(c) {
+    if (c.status === 'revoked' || c.status === 'unused') return false;
+    return c.status === 'activated' || !!(c.used_by || c.used_at || c.account_username);
+  }
+
   function applyFilter() {
     filteredCodes = allCodes.filter(function (c) {
       // Filter
-      if (currentFilter === 'unused' && c.used_by) return false;
-      if (currentFilter === 'used' && !c.used_by) return false;
+      if (currentFilter === 'unused' && (c.status === 'revoked' || codeIsUsed(c))) return false;
+      if (currentFilter === 'used' && !codeIsUsed(c)) return false;
       if (currentFilter === 'revoked' && c.status !== 'revoked') return false;
 
       // Search
@@ -341,7 +348,7 @@
   function statusBadge(c) {
     if (c.status === 'revoked') return '<span class="badge bg-danger">Dinonaktifkan</span>';
     if (isInvalidCode(c)) return '<span class="badge bg-warning text-dark">Format Rusak</span>';
-    if (c.used_by) return '<span class="badge bg-success">Aktif</span>';
+    if (codeIsUsed(c)) return '<span class="badge bg-success">Sudah Digunakan</span>';
     return '<span class="badge bg-info text-dark">Belum Digunakan</span>';
   }
 
@@ -402,7 +409,7 @@
     }
 
     // Nonaktifkan (hanya jika active)
-    if (c.status === 'active') {
+    if (c.status === 'active' || c.status === 'unused' || c.status === 'activated') {
       btns += '<button class="btn btn-sm btn-outline-danger" data-revoke="' + safeCode + '" title="Nonaktifkan"><i class="bi bi-x-circle"></i>' + (isCard ? ' Nonaktifkan' : '') + '</button>';
     }
 
@@ -898,7 +905,7 @@
       btn.addEventListener('click', async function () {
         var code = btn.getAttribute('data-delete');
         var c = allCodes.find(function (x) { return x.code === code; });
-        var isUsed = c && c.used_by;
+        var isUsed = c && codeIsUsed(c);
         var msg = isUsed
           ? 'PERINGATAN: Kode ' + code + ' SUDAH DIGUNAKAN oleh perangkat ' + shortDevice(c.used_by) + '.\n\nMenghapus kode yang sudah terpakai akan mencabut akses permanen. Perangkat tersebut tidak akan bisa validasi lagi. Tindakan ini TIDAK DAPAT DIBATALKAN.\n\nKetik HAPUS untuk konfirmasi:'
           : 'Kode ' + code + ' belum pernah digunakan. Hapus secara permanen?\n\nKetik HAPUS untuk konfirmasi:';
@@ -1171,7 +1178,7 @@
 
   function codeStatusText(c) {
     if (c.status === 'revoked') return 'Dinonaktifkan';
-    if (c.used_by) return 'Aktif';
+    if (codeIsUsed(c)) return 'Sudah Digunakan';
     return 'Belum Digunakan';
   }
 
@@ -1201,7 +1208,7 @@
       ws0.addRow(['Diexport:', xlsDate(new Date())]).getCell(1).font = { bold: true };
       ws0.addRow([]);
       var tot = allCodes.length;
-      var used = allCodes.filter(function (c) { return !!c.used_by; }).length;
+      var used = allCodes.filter(function (c) { return codeIsUsed(c); }).length;
       var revoked = allCodes.filter(function (c) { return c.status === 'revoked'; }).length;
       var unused = tot - used - revoked;
       [['Total Kode', tot], ['Belum Digunakan', unused], ['Sudah Digunakan', used], ['Dinonaktifkan', revoked]].forEach(function (r) {
