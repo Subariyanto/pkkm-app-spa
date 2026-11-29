@@ -472,6 +472,7 @@ route('#/kamad', (root) => {
       <div class="d-flex gap-2 flex-wrap">
         <button class="btn btn-sm btn-outline-light" id="btnTemplateKamad"><i class="bi bi-file-earmark-excel"></i> Template Excel</button>
         <button class="btn btn-sm btn-outline-light" id="btnOpenImportKamad"><i class="bi bi-file-earmark-arrow-up"></i> Import Excel</button>
+        <button class="btn btn-sm btn-outline-warning" id="btnWipeMadrasah"><i class="bi bi-trash3"></i> Hapus Semua Data Madrasah</button>
         <button class="btn btn-primary btn-sm" id="btnAddKamad"><i class="bi bi-plus-lg"></i> Tambah</button>
       </div>
     </div>
@@ -518,6 +519,13 @@ route('#/kamad', (root) => {
     ${kamadImportModalHTML(list.length)}
   `;
   $('#btnAddKamad').addEventListener('click', () => navigate('#/kamad/new'));
+  $('#btnWipeMadrasah').addEventListener('click', () => {
+    if (!confirmAction('Hapus SEMUA data madrasah pada perangkat ini? Data kepala madrasah, periode, penilaian, skor, dan bukti dukung akan dihapus. Pengaturan aplikasi tetap dipertahankan.')) return;
+    if (!confirmAction('Konfirmasi terakhir: tindakan ini tidak dapat diurungkan. Pastikan sudah mengunduh Backup JSON. Lanjutkan?')) return;
+    wipeMadrasahData();
+    toast('Semua data madrasah berhasil dihapus.');
+    render();
+  });
   $$('[data-action="print-kamad"]').forEach(b => b.addEventListener('click', () => {
     const kamad = Kamad.get(Number(b.dataset.id));
     if (kamad) cetakIdentitasKamad(kamad);

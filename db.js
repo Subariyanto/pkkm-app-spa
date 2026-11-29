@@ -799,6 +799,13 @@ function wipeAll() {
   for (const k of Object.values(PKKM_KEYS)) localStorage.removeItem(k);
 }
 
+// Menghapus data kerja madrasah, tetapi mempertahankan pengaturan aplikasi.
+function wipeMadrasahData() {
+  [PKKM_KEYS.kamad, PKKM_KEYS.periode, PKKM_KEYS.penilaian, PKKM_KEYS.skor, PKKM_KEYS.pkb].forEach(k => {
+    pSave(k, Array.isArray(pLoad(k, [])) ? [] : {});
+  });
+}
+
 // === Expose ====================================================
 // === Override Instrumen (editing halaman Instrumen) ===========
 // Menyimpan perubahan redaksi indikator (indikator/penggalian/data/bukti/rubrik)
@@ -919,6 +926,7 @@ window.pkkmViewActive = pkkmViewActive;
 window.backupAll = backupAll;
 window.restoreAll = restoreAll;
 window.wipeAll = wipeAll;
+window.wipeMadrasahData = wipeMadrasahData;
 window.nowLocal = nowLocal;
 window.backupFileName = backupFileName;
 window.namaMadrasahBackup = namaMadrasahBackup;
