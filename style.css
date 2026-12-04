@@ -1639,3 +1639,11 @@ body {
   body:has(#btnPrintRekap) .rekap-signature-date { margin-bottom: .25rem; }
   body:has(#btnPrintRekap) .rekap-signature-space { height: 3.5rem; }
 }
+
+/* Ulangi identitas pasangan dan kolom pada sambungan halaman PKB kabupaten. */
+@media print {
+  .pkb-print-doc .pkb-t thead { display: table-header-group; }
+  .pkb-print-doc .pkb-t tr { break-inside: avoid; page-break-inside: avoid; }
+  .pkb-print-doc .pkb-t td { overflow-wrap: anywhere; white-space: pre-wrap; }
+  .pkb-print-doc .pkb-repeat-context { text-align: left; background: #fff; }
+}

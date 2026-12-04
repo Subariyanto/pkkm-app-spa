@@ -3963,7 +3963,7 @@ function pkbTanggalIndonesia(iso) {
 
 // Bangun dokumen cetak untuk daftar PKB terpilih.
 // groups: [{ kamad, periode, items: [] }]
-function buildPKBPrintHTML(groups) {
+function buildPKBPrintHTML(groups, options = {}) {
   const kab = (window.Meta && typeof Meta.kab === 'function') ? Meta.kab('') : '';
   const pengawas = (typeof Meta.pengawas === 'function') ? Meta.pengawas() : ((Meta.get('identitas_pengawas', {}) || {}));
   const pokjawas = (typeof Meta.pokjawas === 'function') ? Meta.pokjawas() : (Meta.get('identitas_ketua_pokjawas', { nama: '', nip: '' }) || {});
@@ -4001,7 +4001,8 @@ function buildPKBPrintHTML(groups) {
         <div class="k2">KANTOR KEMENTERIAN AGAMA KABUPATEN ${escapeHTML(String(kab).toUpperCase())}</div>
         <div class="k3">POKJAWAS MADRASAH</div>
       </div>
-      <h4>Rencana Pengembangan Keprofesian Berkelanjutan (PKB)</h4>
+      <h4>${options.kabupaten ? 'Prioritas PKB Kabupaten' : 'Rencana Pengembangan Keprofesian Berkelanjutan (PKB)'}</h4>
+      ${options.kabupaten ? `<div class="pkb-sub">Filter: ${escapeHTML(options.label)} · ${groups.length} pasangan madrasah / periode<br>Lingkup: data lokal / akun aktif pada perangkat ini, bukan seluruh pengguna server.</div>` : ''}
       <div class="pkb-sub">Berdasarkan Hasil Penilaian Kinerja Kepala Madrasah (PKKM)</div>
       <table class="pkb-id">
         <tr>
@@ -4024,6 +4025,7 @@ function buildPKBPrintHTML(groups) {
 
       <table class="pkb-t">
         <thead>
+          ${options.kabupaten ? `<tr><th colspan="8" class="pkb-repeat-context">${escapeHTML(k.kkma || '-')} · ${escapeHTML(k.nama_madrasah || '-')} · Kepala: ${escapeHTML(k.nama || '-')} · ${escapeHTML(p.label || '-')} · ${g.tahunKe ? `Tahun ke ${g.tahunKe}` : 'Tahun siklus belum terpetakan'}</th></tr>` : ''}
           <tr>
             <th width="3%">No</th>
             <th width="14%">Sub-Aspek Prioritas</th>
@@ -4038,7 +4040,8 @@ function buildPKBPrintHTML(groups) {
         <tbody>${rows}</tbody>
       </table>
 
-      <div class="pkb-note">Catatan: Daftar di atas disusun dari 3 sub-aspek dengan nilai terendah dari seluruh komponen hasil PKKM, sebagai dasar penetapan kegiatan pengembangan keprofesian berkelanjutan sesuai PMA Nomor 38 Tahun 2018.</div>
+      ${options.kabupaten ? `<div class="pkb-note">${g.legacy ? 'Data lama tanpa nilai penilaian: maksimal 3 rencana tersimpan menurut urutan prioritas, bukan hasil hitung nilai terendah.' : 'Hasil hitung terkini: maksimal 3 sub-aspek terendah per madrasah dan periode; rincian PKB tersimpan digabung hanya untuk sub-aspek yang terpilih.'} Dokumen ini tidak mengubah rencana tersimpan.</div>` : ''}
+      ${!options.kabupaten ? `<div class="pkb-note">Catatan: Daftar di atas disusun dari 3 sub-aspek dengan nilai terendah dari seluruh komponen hasil PKKM, sebagai dasar penetapan kegiatan pengembangan keprofesian berkelanjutan sesuai PMA Nomor 38 Tahun 2018.</div>` : ''}
     </div>
 `;
   }).join('');
@@ -4047,7 +4050,7 @@ function buildPKBPrintHTML(groups) {
 }
 
 // Cetak dokumen PKB. groups opsional; bila kosong dipakai seluruh PKB tersimpan.
-function cetakPKB(groups) {
+function cetakPKB(groups, options = {}) {
   let list = groups;
   if (!list) {
     const all = window.PKB.list();
@@ -4068,7 +4071,7 @@ function cetakPKB(groups) {
   const lama = document.querySelector('.pkb-print-doc');
   if (lama) lama.remove();
   const wrap = document.createElement('div');
-  wrap.innerHTML = buildPKBPrintHTML(list);
+  wrap.innerHTML = buildPKBPrintHTML(list, options);
   document.body.appendChild(wrap.firstElementChild);
 
   // Ukuran kertas ditetapkan lewat <style> dinamis agar konsisten di semua browser
@@ -4191,6 +4194,62 @@ route('#/rekap-pkb-kkm', (root) => {
   });
 });
 
+// Tahun siklus mengikuti konvensi Rekap 4 Tahunan: type eksplisit didahulukan,
+// formatif/sumatif mengisi slot kosong menurut kronologi, BUKAN tahun kalender.
+// Periode tambahan tetap tersedia di Semua Periode, tanpa menebak siklus baru.
+function pkbTahunSiklus(periods) {
+  const ordered = periods.slice().sort((a,b) => (a.tahun || 0) - (b.tahun || 0) ||
+    String(a.semester || '1').localeCompare(String(b.semester || '1')) || a.id - b.id);
+  const result = new Map();
+  const occupied = new Set();
+  for (const p of ordered) {
+    const match = /^tahun_([1-4])$/.exec(p.type || '');
+    if (match) { result.set(p.id, Number(match[1])); occupied.add(Number(match[1])); }
+  }
+  for (const p of ordered) {
+    if (result.has(p.id)) continue;
+    const slot = [1,2,3,4].find(n => !occupied.has(n));
+    if (slot) { result.set(p.id, slot); occupied.add(slot); }
+  }
+  return result;
+}
+
+// Hanya baca: perhitungan tanpa PKB tersimpan tidak pernah melakukan upsert.
+function prioritasPKBKabupaten(filter = 'all') {
+  const groups = [];
+  for (const kamad of Kamad.list()) {
+    const saved = window.PKB.list().filter(x => x.kamad_id === kamad.id);
+    // Sertakan pasangan PKB lama yang masih memiliki referensi periode.
+    const periods = Periode.list().filter(p =>
+      ((p.kamad_id == null || Number(p.kamad_id) === kamad.id) && Penilaian.forKamadPeriode(kamad.id, p.id).length) ||
+      saved.some(x => x.periode_id === p.id));
+    const years = pkbTahunSiklus(periods);
+    for (const periode of periods) {
+      const tahunKe = years.get(periode.id);
+      if (filter !== 'all' && String(tahunKe) !== String(filter)) continue;
+      const plans = saved.filter(x => x.periode_id === periode.id);
+      const auto = window.identifikasiPrioritasPKB(kamad.id, periode.id, 3);
+      const legacy = !auto.length;
+      const source = legacy ? plans.slice().sort((a,b) =>
+        (Number(a.prioritas) || 99) - (Number(b.prioritas) || 99) ||
+        String(a.sub_aspek_kode).localeCompare(String(b.sub_aspek_kode))) : auto;
+      const seen = new Set();
+      const items = source.filter(x => {
+        if (seen.has(x.sub_aspek_kode)) return false;
+        seen.add(x.sub_aspek_kode); return true;
+      }).slice(0,3).map((item, i) => {
+        const plan = plans.find(x => x.sub_aspek_kode === item.sub_aspek_kode) || {};
+        return { ...plan, ...item, prioritas: i+1 };
+      });
+      if (items.length) groups.push({ kamad, periode, tahunKe, legacy, items });
+    }
+  }
+  return groups.sort((a,b) => (a.kamad.kkma || '').localeCompare(b.kamad.kkma || '') ||
+    (a.kamad.nama_madrasah || '').localeCompare(b.kamad.nama_madrasah || '') ||
+    a.kamad.id - b.kamad.id || (a.tahunKe || 99) - (b.tahunKe || 99) || a.periode.id - b.periode.id);
+}
+window.prioritasPKBKabupaten = prioritasPKBKabupaten;
+
 route('#/rekap-pkb-kabupaten', (root) => {
   const all = window.PKB.list();
   const grouped = new Map();
@@ -4208,7 +4267,16 @@ route('#/rekap-pkb-kabupaten', (root) => {
   );
   root.innerHTML = `
     <div class="page-header"><h5><i class="bi bi-diagram-3"></i> Rekap PKB Kabupaten</h5></div>
-    <div class="alert alert-info py-2 text-tiny">Rekap seluruh rencana PKB yang tersimpan pada perangkat ini, dikelompokkan menurut KKM, madrasah, dan periode.</div>
+    <div class="alert alert-info py-2 text-tiny">Lingkup rekap: data lokal / akun aktif yang tersedia pada perangkat ini, bukan seluruh pengguna server. Tabel di bawah memuat rencana tersimpan; cetak prioritas juga menghitung penilaian yang belum memiliki PKB.</div>
+    <div class="card card-body mb-3">
+      <label for="pkbKabPeriode" class="form-label">Filter periode prioritas</label>
+      <div class="d-flex flex-wrap gap-2">
+        <select id="pkbKabPeriode" class="form-select w-auto">${[1,2,3,4].map(n => `<option value="${n}">Tahun ke ${n}</option>`).join('')}<option value="all" selected>Semua Periode</option></select>
+        <button id="btnCetakPrioritasPkbKabupaten" class="btn btn-gradient-print"><i class="bi bi-printer"></i> Cetak Prioritas PKB Kabupaten</button>
+      </div>
+      <div class="form-text">Maksimal 3 sub-aspek terendah untuk setiap madrasah dan periode, bukan 3 se-kabupaten. Tahun siklus mengikuti jenis Tahun 1–4; periode formatif/sumatif mengisi slot kosong menurut kronologi per kepala madrasah. Periode tambahan yang tidak terpetakan hanya masuk Semua Periode. Tanpa nilai, maksimal 3 rencana lama menurut urutan prioritas ditandai sebagai data lama. Rencana tersimpan tidak diubah.</div>
+      <div id="pkbKabStatus" role="status" aria-live="polite" class="text-tiny mt-2"></div>
+    </div>
     <div class="card"><div class="card-body p-0">
       ${rows.length ? `<div class="table-responsive"><table class="table table-sm table-hover mb-0 align-middle">
         <thead class="table-light"><tr><th>No</th><th>KKM / Wilayah</th><th>Kepala Madrasah</th><th>Madrasah</th><th>Periode</th><th class="text-center">Prioritas PKB</th><th class="text-center no-print">Aksi</th></tr></thead>
@@ -4219,6 +4287,20 @@ route('#/rekap-pkb-kabupaten', (root) => {
           <td class="text-center no-print"><button class="btn btn-sm btn-gradient-print" data-cetak-rekap-pkb="${r.kamad_id}_${r.periode_id}"><i class="bi bi-printer"></i> Cetak</button></td>
         </tr>`).join('')}</tbody></table></div>` : '<div class="p-4 text-center text-muted">Belum ada data PKB tersimpan.</div>'}
     </div></div>`;
+  const periodFilter = root.querySelector('#pkbKabPeriode');
+  const printPriorities = root.querySelector('#btnCetakPrioritasPkbKabupaten');
+  const updatePriorityStatus = () => {
+    const count = prioritasPKBKabupaten(periodFilter.value).length;
+    root.querySelector('#pkbKabStatus').textContent = count
+      ? `${count} pasangan madrasah / periode siap dicetak.`
+      : 'Belum ada nilai penilaian atau rencana PKB untuk filter ini.';
+    printPriorities.disabled = !count;
+  };
+  periodFilter.addEventListener('change', updatePriorityStatus);
+  printPriorities.addEventListener('click', () => cetakPKB(prioritasPKBKabupaten(periodFilter.value), {
+    kabupaten: true, label: periodFilter.selectedOptions[0].textContent,
+  }));
+  updatePriorityStatus();
   root.querySelectorAll('[data-cetak-rekap-pkb]').forEach(btn => btn.addEventListener('click', () => {
     const [kid,pid] = btn.dataset.cetakRekapPkb.split('_').map(Number);
     cetakPKB([{ kamad: Kamad.get(kid), periode: Periode.get(pid), items: window.PKB.forKamadPeriode(kid,pid) }]);
