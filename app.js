@@ -4280,7 +4280,7 @@ route('#/rekap-pkb-kabupaten', (root) => {
     <div class="card"><div class="card-body p-0">
       ${rows.length ? `<div class="table-responsive"><table class="table table-sm table-hover mb-0 align-middle">
         <thead class="table-light"><tr><th>No</th><th>KKM / Wilayah</th><th>Kepala Madrasah</th><th>Madrasah</th><th>Periode</th><th class="text-center">Prioritas PKB</th><th class="text-center no-print">Aksi</th></tr></thead>
-        <tbody>${rows.map((r,i) => `<tr>
+        <tbody>${rows.map((r,i) => `<tr data-pkb-pair="${r.kamad_id}_${r.periode_id}">
           <td>${i+1}</td><td>${escapeHTML(r.kamad.kkma || '-')}</td>
           <td>${escapeHTML(r.kamad.nama || '-')}</td><td>${escapeHTML(r.kamad.nama_madrasah || '-')}</td>
           <td>${escapeHTML(r.periode.label || '-')}</td><td class="text-center">${r.items.length}</td>
@@ -4290,7 +4290,20 @@ route('#/rekap-pkb-kabupaten', (root) => {
   const periodFilter = root.querySelector('#pkbKabPeriode');
   const printPriorities = root.querySelector('#btnCetakPrioritasPkbKabupaten');
   const updatePriorityStatus = () => {
-    const count = prioritasPKBKabupaten(periodFilter.value).length;
+    const selectedGroups = prioritasPKBKabupaten(periodFilter.value);
+    const count = selectedGroups.length;
+    const selectedPairs = new Set(selectedGroups.map(g => `${g.kamad.id}_${g.periode.id}`));
+    let visibleCount = 0;
+    root.querySelectorAll('[data-pkb-pair]').forEach(row => {
+      const visible = periodFilter.value === 'all' || selectedPairs.has(row.dataset.pkbPair);
+      row.hidden = !visible;
+      if (visible) row.cells[0].textContent = ++visibleCount;
+    });
+    const tableBody = root.querySelector('tbody');
+    if (tableBody) {
+      tableBody.querySelector('[data-pkb-filter-empty]')?.remove();
+      if (!visibleCount) tableBody.insertAdjacentHTML('beforeend', '<tr data-pkb-filter-empty><td colspan="7" class="text-center text-muted p-4">Belum ada data PKB tersimpan untuk periode yang dipilih.</td></tr>');
+    }
     root.querySelector('#pkbKabStatus').textContent = count
       ? `${count} pasangan madrasah / periode siap dicetak.`
       : 'Belum ada nilai penilaian atau rencana PKB untuk filter ini.';

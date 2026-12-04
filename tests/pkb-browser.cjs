@@ -147,6 +147,12 @@ const root = path.resolve(__dirname, '..');
       await page.locator('#pkbKabPeriode').selectOption(value);
       const groups = await page.evaluate(filter => prioritasPKBKabupaten(filter), value);
       const expectedCount = value === 'all' ? 11 : value === '1' ? 3 : 2;
+      const visiblePairs = await page.locator('[data-pkb-pair]:visible').evaluateAll(rows => rows.map(r => r.dataset.pkbPair));
+      const expectedPairs = groups.map(g => `${g.kamad.id}_${g.periode.id}`);
+      assert(visiblePairs.every(pair => expectedPairs.includes(pair)), `visible rows match cycle ${value}`);
+      const savedPairs = await page.evaluate(() => [...new Set(PKB.list().map(x => `${x.kamad_id}_${x.periode_id}`))]);
+      assert.equal(visiblePairs.length, expectedPairs.filter(pair => savedPairs.includes(pair)).length);
+
       assert.equal(groups.length, expectedCount, `pair count for ${value}`);
       for (const group of groups) {
         assert.equal(group.items.length, 3);
