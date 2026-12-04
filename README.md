@@ -68,3 +68,48 @@ Service worker hanya aktif via `http(s)://`, tidak via `file://`.
 - Sprint 1: CRUD + skoring + rekap + cetak (selesai).
 - Sprint 2 (todo): upload bukti dukung, import xlsm, integrasi rata-rata PKG.
 - Sprint 3 (todo): multi-periode lintas tahun, rekap KKMA.
+
+## PKB per Madrasah
+
+Menu **PKB** membuka `#/pkb`: pilih madrasah/kepala madrasah, lalu **Isi PKB**
+atau **Lanjutkan / Edit PKB** pada periode yang sesuai. Periode milik madrasah
+lain tidak ditampilkan; periode lama bersama tetap tersedia. Riwayat kepala
+madrasah tetap terpisah, sesuai relasi `kamad_id` + `periode_id` yang sudah ada.
+
+- Jika nilai sudah tersedia, lima sub-aspek terendah menjadi prioritas awal.
+- Jika belum ada nilai, tambah prioritas manual dari sub-aspek instrumen jenjang
+  terkait. Komponen HK tersedia untuk periode 4 tahunan saja.
+- Isi unsur, jenis, kegiatan, dan catatan/target. Perubahan langsung disimpan di
+  perangkat; status pengiriman server tetap mengikuti ikon awan aplikasi.
+- **Refresh Prioritas** menambahkan/memperbarui prioritas hasil penilaian tanpa
+  menghapus rencana manual atau rencana lama. **Isi Otomatis** tetap meminta
+  konfirmasi sebelum menimpa kolom yang sudah terisi.
+- Cetak dan kedua menu rekap PKB tetap menggunakan data yang sama.
+
+Tidak ada migrasi atau tabel baru: data tetap pada `pkkm_v2_pkb`, masuk backup
+JSON dan scope cloud `pkb` melalui mekanisme akun/pemilik data yang sudah ada.
+
+### Verifikasi PKB
+
+```sh
+node --check app.js
+node --check db.js
+# Dengan Playwright + Chromium yang sudah terpasang:
+PLAYWRIGHT_MODULE=/path/to/node_modules/playwright node tests/pkb-browser.cjs
+```
+
+Tes memakai server lokal sementara dan profil browser terisolasi, tanpa auth
+atau request API eksternal. Mencakup menu, periode per madrasah dan periode
+bersama, tambah manual, pemisahan data, penyimpanan langsung, hook cloud,
+perlindungan rencana saat refresh, periode tidak sesuai, empty state, serta
+penolakan upsert pada data read-only. Pengiriman/hydrate server nyata harus
+smoke-test pada akun uji setelah publikasi; tes tidak membuktikan koneksi VPS.
+
+### Publikasi perubahan PKB
+
+Publikasikan `index.html`, `app.js`, dan `db.js` bersama-sama lewat mekanisme
+hosting statis yang biasa digunakan. Parameter versi script sudah diperbarui.
+Tidak perlu migrasi SQL, reset localStorage, atau import ulang data. Setelah
+publikasi, refresh aplikasi (Ctrl+Shift+R bila perlu), buka menu PKB, isi satu
+kegiatan pada akun uji, periksa indikator awan, lalu buka kembali setelah
+refresh. Jangan hapus data browser sebagai langkah pembaruan.

@@ -838,14 +838,15 @@ const PKB = {
       .sort((a,b) => (a.prioritas||99) - (b.prioritas||99));
   },
   upsert(kamad_id, periode_id, sub_aspek_kode, fields) {
-    const all = this.list();
+    if (pkkmViewActive()) return false;
+    const all = this.list().slice();
     const i = all.findIndex(p => p.kamad_id === kamad_id && p.periode_id === periode_id && p.sub_aspek_kode === sub_aspek_kode);
     if (i >= 0) {
       all[i] = { ...all[i], ...fields, kamad_id, periode_id, sub_aspek_kode };
     } else {
       all.push({ id: pNextId('pkb'), kamad_id, periode_id, sub_aspek_kode, ...fields });
     }
-    pSave(PKKM_KEYS.pkb, all);
+    return pSave(PKKM_KEYS.pkb, all);
   },
   remove(id) {
     pSave(PKKM_KEYS.pkb, this.list().filter(p => p.id !== id));

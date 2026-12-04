@@ -256,7 +256,7 @@ function setActiveNav(hash) {
     a.classList.remove('active');
     const href = a.getAttribute('href') || '';
     // Match exact route
-    if (href === routeHash) {
+    if (href === routeHash || (href === '#/pkb' && routeHash.startsWith('#/pkb/'))) {
       a.classList.add('active');
     }
     // Match dengan query param untuk dropdown items
@@ -3895,8 +3895,8 @@ function suggestPKBForSubAspek(komponen_code, sub_aspek_kode, sub_aspek_unsur) {
 
 function openPilihKamadPKB() {
   const kamadList = Kamad.list();
-  const periodeList = Periode.list();
-  if (!kamadList.length || !periodeList.length) { toast('Tambahkan kepala madrasah dan periode dulu.', 'error'); return; }
+  const periodeList = Periode.listForKamad(kamadList[0]?.id);
+  if (!kamadList.length) { toast('Tambahkan kepala madrasah dulu.', 'error'); return; }
   const html = `
     <div class="modal fade" id="pilihPkbModal" tabindex="-1">
       <div class="modal-dialog">
@@ -3908,14 +3908,14 @@ function openPilihKamadPKB() {
             </div>
             <div class="modal-body">
               <div class="mb-2">
-                <label class="form-label text-tiny">Kepala Madrasah</label>
-                <select class="form-select" name="kamad_id" required>
+                <label class="form-label text-tiny" for="pilihPkbKamad">Madrasah / Kepala Madrasah</label>
+                <select class="form-select" id="pilihPkbKamad" name="kamad_id" required>
                   ${kamadList.map(k => `<option value="${k.id}">${escapeHTML(k.nama)} · ${escapeHTML(k.nama_madrasah||'-')}</option>`).join('')}
                 </select>
               </div>
               <div class="mb-2">
-                <label class="form-label text-tiny">Periode</label>
-                <select class="form-select" name="periode_id" required>
+                <label class="form-label text-tiny" for="pilihPkbPeriode">Periode</label>
+                <select class="form-select" id="pilihPkbPeriode" name="periode_id" required>
                   ${periodeList.map(p => `<option value="${p.id}">${escapeHTML(p.label)}</option>`).join('')}
                 </select>
               </div>
@@ -3932,10 +3932,20 @@ function openPilihKamadPKB() {
   if (!host) { host = document.createElement('div'); host.id = 'pilihPkbModalHost'; document.body.appendChild(host); }
   host.innerHTML = html;
   const m = new bootstrap.Modal(document.getElementById('pilihPkbModal'));
+  const kamadSelect = document.getElementById('pilihPkbKamad');
+  const periodeSelect = document.getElementById('pilihPkbPeriode');
+  const updatePeriode = () => {
+    const periods = Periode.listForKamad(Number(kamadSelect.value));
+    periodeSelect.innerHTML = periods.map(p => `<option value="${p.id}">${escapeHTML(p.label)}${p.kamad_id == null ? ' — Bersama' : ''}</option>`).join('') || '<option value="">Belum ada periode — buat di menu Penilaian</option>';
+    document.querySelector('#pilihPkbForm [type="submit"]').disabled = !periods.length;
+  };
+  kamadSelect.addEventListener('change', updatePeriode);
+  updatePeriode();
   m.show();
   document.getElementById('pilihPkbForm').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const fd = new FormData(ev.target);
+    if (!Periode.listForKamad(Number(fd.get('kamad_id'))).some(p => p.id === Number(fd.get('periode_id')))) return;
     m.hide();
     navigate(`#/pkb/${fd.get('kamad_id')}/${fd.get('periode_id')}`);
   });
@@ -4089,7 +4099,31 @@ window.cetakPKB = cetakPKB;
 window.buildPKBPrintHTML = buildPKBPrintHTML;
 
 route('#/pkb', (root) => {
-  navigate('#/rekap-pkb-kkm');
+  const kamads = Kamad.list();
+  const params = new URLSearchParams(location.hash.split('?')[1] || '');
+  const selected = kamads.find(k => k.id === Number(params.get('k'))) || kamads[0];
+  const periods = selected ? Periode.listForKamad(selected.id) : [];
+  root.innerHTML = `
+    <div class="page-header flex-wrap gap-2"><div>
+      <h5><i class="bi bi-mortarboard"></i> PKB per Madrasah</h5>
+      <div class="page-header-sub">Pengembangan Keprofesian Berkelanjutan</div>
+    </div><a href="#/rekap-pkb-kkm" class="btn btn-sm btn-outline-light">Rekap PKB KKM</a></div>
+    <div class="alert alert-info py-2">Pilih madrasah dan periode untuk mengisi unsur, jenis, kegiatan PKB, serta catatan / target. Prioritas dapat diambil dari hasil penilaian atau ditambahkan manual dari sub-aspek instrumen.</div>
+    ${!selected ? '<div class="alert alert-warning">Belum ada madrasah. Tambahkan data di menu <a href="#/kamad">Kamad</a> terlebih dahulu.</div>' : `
+    <div class="card mb-3"><div class="card-body">
+      <label for="pkbMadrasah" class="form-label">Madrasah / Kepala Madrasah</label>
+      <select id="pkbMadrasah" class="form-select">${kamads.map(k => `<option value="${k.id}" ${k.id === selected.id ? 'selected' : ''}>${escapeHTML(k.nama_madrasah || '-')} — ${escapeHTML(k.nama)}</option>`).join('')}</select>
+      <div class="form-text">Data disimpan terpisah untuk setiap kepala madrasah dan periode, termasuk riwayat kepala madrasah sebelumnya.</div>
+    </div></div>
+    ${!periods.length ? `<div class="alert alert-warning">Belum ada periode untuk madrasah ini. Buat periode di <a href="#/penilaian?k=${selected.id}">menu Penilaian</a>.</div>` : `
+    <div class="table-responsive"><table class="table table-hover align-middle"><thead><tr><th>Periode</th><th>Status PKB</th><th>Aksi</th></tr></thead><tbody>
+      ${periods.map(p => {
+        const items = window.PKB.forKamadPeriode(selected.id, p.id);
+        const filled = items.filter(x => (x.kegiatan_pkb || '').trim()).length;
+        return `<tr><td>${escapeHTML(p.label)}${p.kamad_id == null ? ' <span class="badge bg-secondary">Bersama</span>' : ''}</td><td>${items.length ? `${filled} dari ${items.length} kegiatan terisi` : 'Belum diisi'}</td><td><a class="btn btn-sm btn-primary" href="#/pkb/${selected.id}/${p.id}"><i class="bi bi-pencil-square"></i> ${items.length ? 'Lanjutkan / Edit PKB' : 'Isi PKB'}</a></td></tr>`;
+      }).join('')}
+    </tbody></table></div>`}`}`;
+  root.querySelector('#pkbMadrasah')?.addEventListener('change', ev => navigate(`#/pkb?k=${ev.target.value}`));
 });
 
 route('#/rekap-pkb-kkm', (root) => {
@@ -4198,19 +4232,18 @@ route('#/pkb/:kamadId/:periodeId', (root, params) => {
     root.innerHTML = `<div class="alert alert-warning">Data tidak ditemukan. <a href="#/pkb">Kembali</a></div>`;
     return;
   }
+  if (!Periode.listForKamad(kamad.id).some(p => p.id === periode.id) && !window.PKB.forKamadPeriode(kamad.id, periode.id).length) {
+    root.innerHTML = '<div class="alert alert-warning">Periode ini milik madrasah lain. <a href="#/pkb">Pilih periode yang sesuai</a>.</div>';
+    return;
+  }
+  const subAspeks = (window.getInstrumenByJenjang(kamad.jenjang) || []).flatMap(k =>
+    (periode.type !== 'tahun_4' && k.code === 'HK') ? [] : k.aspek.map(a => ({
+      komponen_code: k.code, komponen_label: k.label, sub_aspek_kode: a.kode, sub_aspek_unsur: a.unsur,
+    })));
   // Auto-detect prioritas (5 sub-aspek terendah) kalau belum ada
   const existing = window.PKB.forKamadPeriode(kamad.id, periode.id);
   if (!existing.length) {
     const auto = window.identifikasiPrioritasPKB(kamad.id, periode.id, 5);
-    if (!auto.length) {
-      root.innerHTML = `
-        <div class="page-header"><h5><i class="bi bi-mortarboard"></i> Analisis PKB</h5></div>
-        <div class="text-tiny text-muted mt-2">${escapeHTML(kamad.nama)} · ${escapeHTML(periode.label)}</div>
-        <div class="alert alert-warning mt-3">Belum ada penilaian terisi untuk kamad ini di periode ini.
-          <a href="#/penilaian" class="btn btn-sm btn-primary ms-2">Mulai Penilaian</a>
-        </div>`;
-      return;
-    }
     // Save auto-detected priorities
     auto.forEach(sa => {
       window.PKB.upsert(kamad.id, periode.id, sa.sub_aspek_kode, {
@@ -4233,11 +4266,11 @@ route('#/pkb/:kamadId/:periodeId', (root, params) => {
     root.innerHTML = `
       <div class="page-header">
         <div>
-          <h5><i class="bi bi-mortarboard"></i> Analisis PKB</h5>
+          <h5><i class="bi bi-mortarboard"></i> Isi PKB per Madrasah</h5>
           <div class="page-header-sub">${escapeHTML(kamad.nama)} · ${escapeHTML(kamad.nama_madrasah||'-')} · ${escapeHTML(periode.label)}</div>
         </div>
-        <div class="btn-group">
-          <a href="#/pkb" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i></a>
+        <div class="d-flex flex-wrap gap-1">
+          <a href="#/pkb?k=${kamad.id}" class="btn btn-sm btn-outline-secondary" aria-label="Kembali ke PKB madrasah"><i class="bi bi-arrow-left"></i></a>
           <button class="btn btn-sm btn-warning" id="btnRefreshPkb" title="Hitung ulang prioritas dari nilai terkini"><i class="bi bi-arrow-clockwise"></i> Refresh Prioritas</button>
           <button class="btn btn-sm btn-success" id="btnAutoPkb" title="Isi unsur/jenis/kegiatan PKB otomatis"><i class="bi bi-magic"></i> Isi Otomatis</button>
           <button class="btn btn-sm btn-gradient-print" id="btnCetakPkb" title="Cetak rencana PKB"><i class="bi bi-printer"></i> Cetak</button>
@@ -4246,9 +4279,18 @@ route('#/pkb/:kamadId/:periodeId', (root, params) => {
       </div>
 
       <div class="alert alert-success py-2 text-tiny mb-3">
-        <i class="bi bi-info-circle"></i> Daftar di bawah adalah <strong>5 sub-aspek dengan nilai terendah</strong> yang menjadi prioritas pengembangan profesi. Tetapkan unsur PKB dan kegiatan rekomendasi.
+        <i class="bi bi-info-circle"></i> Prioritas awal berasal dari <strong>5 sub-aspek dengan nilai terendah</strong> bila penilaian sudah terisi. Anda juga dapat menambah sub-aspek manual tanpa menunggu penilaian. Isian disimpan otomatis pada madrasah dan periode ini.
       </div>
 
+      <form id="pkbTambahForm" class="card card-body mb-3">
+        <label for="pkbSubAspek" class="form-label">Tambah prioritas PKB dari sub-aspek</label>
+        <div class="d-flex gap-2 flex-wrap"><select id="pkbSubAspek" class="form-select flex-grow-1 w-auto" required>
+          <option value="">-- Pilih sub-aspek --</option>
+          ${subAspeks.filter(a => !items.some(p => p.sub_aspek_kode === a.sub_aspek_kode)).map(a => `<option value="${escapeHTML(a.sub_aspek_kode)}">${escapeHTML(a.sub_aspek_kode)} · ${escapeHTML(a.sub_aspek_unsur)}</option>`).join('')}
+        </select><button class="btn btn-primary" type="submit">Tambah Prioritas</button></div>
+      </form>
+      <div id="pkbSaveStatus" role="status" aria-live="polite" class="text-tiny text-muted mb-2">Perubahan disimpan otomatis di perangkat; status pengiriman server ada pada ikon awan.</div>
+      ${!items.length ? '<div class="alert alert-warning">Belum ada prioritas / nilai penilaian. Pilih sub-aspek di atas untuk mulai mengisi PKB.</div>' : ''}
       <div class="row g-3">
         ${items.map(p => {
           const sebutan = window.getPKKMSebutan(p.nilai);
@@ -4271,15 +4313,15 @@ route('#/pkb/:kamadId/:periodeId', (root, params) => {
                   <form data-pkb-id="${p.id}" data-sub-aspek="${p.sub_aspek_kode}">
                     <div class="row g-2">
                       <div class="col-md-3">
-                        <label class="form-label text-tiny mb-1">Unsur PKB</label>
-                        <select class="form-select form-select-sm" name="unsur_pkb">
+                        <label class="form-label text-tiny mb-1" for="pkb-unsur_pkb-${p.id}">Unsur PKB</label>
+                        <select id="pkb-unsur_pkb-${p.id}" class="form-select form-select-sm" name="unsur_pkb">
                           <option value="">-- Pilih --</option>
                           ${PKB_UNSUR.map(u => `<option value="${u.code}" ${p.unsur_pkb===u.code?'selected':''}>${escapeHTML(u.label)}</option>`).join('')}
                         </select>
                       </div>
                       <div class="col-md-3">
-                        <label class="form-label text-tiny mb-1">Jenis PKB</label>
-                        <select class="form-select form-select-sm" name="jenis_pkb" data-jenis-for="${p.id}">
+                        <label class="form-label text-tiny mb-1" for="pkb-jenis_pkb-${p.id}">Jenis PKB</label>
+                        <select id="pkb-jenis_pkb-${p.id}" class="form-select form-select-sm" name="jenis_pkb" data-jenis-for="${p.id}">
                           <option value="">-- Pilih unsur dulu --</option>
                           ${(() => {
                             const u = PKB_UNSUR.find(x => x.code === p.unsur_pkb);
@@ -4288,12 +4330,12 @@ route('#/pkb/:kamadId/:periodeId', (root, params) => {
                         </select>
                       </div>
                       <div class="col-md-3">
-                        <label class="form-label text-tiny mb-1">Kegiatan PKB</label>
-                        <textarea class="form-control form-control-sm" name="kegiatan_pkb" rows="3" placeholder="Contoh: Diklat Kepemimpinan Madrasah">${escapeHTML(p.kegiatan_pkb||'')}</textarea>
+                        <label class="form-label text-tiny mb-1" for="pkb-kegiatan_pkb-${p.id}">Kegiatan PKB</label>
+                        <textarea id="pkb-kegiatan_pkb-${p.id}" class="form-control form-control-sm" name="kegiatan_pkb" rows="3" placeholder="Contoh: Diklat Kepemimpinan Madrasah">${escapeHTML(p.kegiatan_pkb||'')}</textarea>
                       </div>
                       <div class="col-md-3">
-                        <label class="form-label text-tiny mb-1">Catatan / Target</label>
-                        <textarea class="form-control form-control-sm" name="catatan" rows="3" placeholder="Target capaian, jadwal, dsb">${escapeHTML(p.catatan||'')}</textarea>
+                        <label class="form-label text-tiny mb-1" for="pkb-catatan-${p.id}">Catatan / Target</label>
+                        <textarea id="pkb-catatan-${p.id}" class="form-control form-control-sm" name="catatan" rows="3" placeholder="Target capaian, jadwal, dsb">${escapeHTML(p.catatan||'')}</textarea>
                       </div>
                     </div>
                   </form>
@@ -4304,33 +4346,40 @@ route('#/pkb/:kamadId/:periodeId', (root, params) => {
       </div>
     `;
 
-    // Auto-save handler
-    root.querySelectorAll('form[data-pkb-id]').forEach(form => {
-      const subKode = form.dataset.subAspek;
-      let t;
-      const save = () => {
-        clearTimeout(t);
-        t = setTimeout(() => {
-          const fd = new FormData(form);
-          window.PKB.upsert(kamad.id, periode.id, subKode, {
-            unsur_pkb: fd.get('unsur_pkb') || '',
-            jenis_pkb: fd.get('jenis_pkb') || '',
-            kegiatan_pkb: fd.get('kegiatan_pkb') || '',
-            catatan: fd.get('catatan') || '',
-          });
-        }, 350);
-      };
-      form.querySelectorAll('input, textarea, select').forEach(el => {
-        el.addEventListener('input', save);
-        el.addEventListener('change', save);
+    document.getElementById('pkbTambahForm').addEventListener('submit', ev => {
+      ev.preventDefault();
+      const sa = subAspeks.find(a => a.sub_aspek_kode === document.getElementById('pkbSubAspek').value);
+      if (!sa || window.PKB.forKamadPeriode(kamad.id, periode.id).some(p => p.sub_aspek_kode === sa.sub_aspek_kode)) return;
+      const ok = window.PKB.upsert(kamad.id, periode.id, sa.sub_aspek_kode, {
+        ...sa, prioritas: Math.max(0, ...items.map(p => Number(p.prioritas) || 0)) + 1,
+        nilai: null, unsur_pkb: '', jenis_pkb: '', kegiatan_pkb: '', catatan: '',
       });
-      // Update jenis options when unsur changes
+      if (!ok) { toast('PKB gagal disimpan di perangkat.', 'error'); return; }
+      renderPKBForm();
+    });
+
+    // Simpan langsung: berpindah halaman, cetak, atau isi otomatis tidak
+    // boleh mendahului timer autosave dan menghilangkan isian terakhir.
+    root.querySelectorAll('form[data-pkb-id]').forEach(form => {
+      form.addEventListener('submit', ev => ev.preventDefault());
       const sUnsur = form.querySelector('[name="unsur_pkb"]');
       const sJenis = form.querySelector('[name="jenis_pkb"]');
       sUnsur.addEventListener('change', () => {
         const u = PKB_UNSUR.find(x => x.code === sUnsur.value);
         sJenis.innerHTML = '<option value="">-- Pilih jenis --</option>' + (u ? u.jenis.map(j => `<option value="${escapeHTML(j)}">${escapeHTML(j)}</option>`).join('') : '');
       });
+      const save = () => {
+        const fd = new FormData(form);
+        const ok = window.PKB.upsert(kamad.id, periode.id, form.dataset.subAspek, {
+          unsur_pkb: fd.get('unsur_pkb') || '', jenis_pkb: fd.get('jenis_pkb') || '',
+          kegiatan_pkb: fd.get('kegiatan_pkb') || '', catatan: fd.get('catatan') || '',
+        });
+        document.getElementById('pkbSaveStatus').textContent = ok
+          ? 'Tersimpan di perangkat. Pengiriman server mengikuti status ikon awan.'
+          : 'Gagal menyimpan di perangkat. Periksa ruang penyimpanan dan coba lagi.';
+      };
+      form.addEventListener('input', save);
+      form.addEventListener('change', save);
     });
 
     document.getElementById('btnCetakPkb').addEventListener('click', () => {
@@ -4340,15 +4389,14 @@ route('#/pkb/:kamadId/:periodeId', (root, params) => {
     });
 
     document.getElementById('btnRefreshPkb').addEventListener('click', () => {
-      if (!confirmAction('Hitung ulang prioritas PKB? Data unsur/kegiatan akan dipertahankan untuk sub-aspek yang tetap masuk top 5.')) return;
+      if (!confirmAction('Perbarui 5 prioritas dari nilai terkini? Seluruh kegiatan dan prioritas lama tetap disimpan; sub-aspek baru akan ditambahkan.')) return;
       const auto = window.identifikasiPrioritasPKB(kamad.id, periode.id, 5);
       if (!auto.length) { toast('Belum ada nilai untuk dianalisis.', 'error'); return; }
       // Save existing user input first
       const old = window.PKB.forKamadPeriode(kamad.id, periode.id);
       const oldMap = {};
       for (const o of old) oldMap[o.sub_aspek_kode] = o;
-      // Remove all then re-add with merged user input
-      window.PKB.removeAll(kamad.id, periode.id);
+      // Upsert tanpa menghapus rencana manual / prioritas lama.
       auto.forEach(sa => {
         const prev = oldMap[sa.sub_aspek_kode] || {};
         window.PKB.upsert(kamad.id, periode.id, sa.sub_aspek_kode, {
