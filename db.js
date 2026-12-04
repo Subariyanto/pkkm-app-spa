@@ -856,11 +856,11 @@ const PKB = {
   },
 };
 
-// Identifikasi 5 sub-aspek dengan nilai terendah untuk dijadikan prioritas PKB
+// Identifikasi 3 sub-aspek dengan nilai terendah untuk dijadikan prioritas PKB
 // Kalau ada >1 penilaian assessor (multi-role), pakai rata-rata komponen agregat
 // Untuk penilaian tahunan (Tahun 1/2/3/formatif/sumatif), komponen HK di-skip karena tidak dinilai
 function identifikasiPrioritasPKB(kamad_id, periode_id, topN) {
-  topN = topN || 5;
+  topN = topN || 3;
   const sessions = Penilaian.forKamadPeriode(kamad_id, periode_id);
   if (!sessions.length) return [];
   // Cek jenis periode

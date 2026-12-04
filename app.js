@@ -4038,7 +4038,7 @@ function buildPKBPrintHTML(groups) {
         <tbody>${rows}</tbody>
       </table>
 
-      <div class="pkb-note">Catatan: Daftar di atas disusun dari 5 sub-aspek dengan nilai terendah hasil PKKM, sebagai dasar penetapan kegiatan pengembangan keprofesian berkelanjutan sesuai PMA Nomor 38 Tahun 2018.</div>
+      <div class="pkb-note">Catatan: Daftar di atas disusun dari 3 sub-aspek dengan nilai terendah dari seluruh komponen hasil PKKM, sebagai dasar penetapan kegiatan pengembangan keprofesian berkelanjutan sesuai PMA Nomor 38 Tahun 2018.</div>
     </div>
 `;
   }).join('');
@@ -4136,7 +4136,7 @@ route('#/rekap-pkb-kkm', (root) => {
       </div>
     </div>
     <div class="alert alert-info py-2 text-tiny">
-      <i class="bi bi-info-circle"></i> Halaman ini menetapkan Pengembangan Keprofesian Berkelanjutan berdasarkan 5 sub-aspek dengan nilai terendah dari hasil penilaian kinerja. Pilih kepala madrasah + periode yang sudah punya penilaian.
+      <i class="bi bi-info-circle"></i> Halaman ini menetapkan Pengembangan Keprofesian Berkelanjutan berdasarkan 3 sub-aspek dengan nilai terendah dari seluruh komponen dari hasil penilaian kinerja. Pilih kepala madrasah + periode yang sudah punya penilaian.
     </div>
     <h6 class="mt-3">PKB yang sudah ditetapkan</h6>
     <div id="pkbList"></div>
@@ -4240,10 +4240,10 @@ route('#/pkb/:kamadId/:periodeId', (root, params) => {
     (periode.type !== 'tahun_4' && k.code === 'HK') ? [] : k.aspek.map(a => ({
       komponen_code: k.code, komponen_label: k.label, sub_aspek_kode: a.kode, sub_aspek_unsur: a.unsur,
     })));
-  // Auto-detect prioritas (5 sub-aspek terendah) kalau belum ada
+  // Auto-detect prioritas (3 sub-aspek terendah dari seluruh komponen) kalau belum ada
   const existing = window.PKB.forKamadPeriode(kamad.id, periode.id);
   if (!existing.length) {
-    const auto = window.identifikasiPrioritasPKB(kamad.id, periode.id, 5);
+    const auto = window.identifikasiPrioritasPKB(kamad.id, periode.id, 3);
     // Save auto-detected priorities
     auto.forEach(sa => {
       window.PKB.upsert(kamad.id, periode.id, sa.sub_aspek_kode, {
@@ -4279,7 +4279,7 @@ route('#/pkb/:kamadId/:periodeId', (root, params) => {
       </div>
 
       <div class="alert alert-success py-2 text-tiny mb-3">
-        <i class="bi bi-info-circle"></i> Prioritas awal berasal dari <strong>5 sub-aspek dengan nilai terendah</strong> bila penilaian sudah terisi. Anda juga dapat menambah sub-aspek manual tanpa menunggu penilaian. Isian disimpan otomatis pada madrasah dan periode ini.
+        <i class="bi bi-info-circle"></i> Prioritas awal berasal dari <strong>3 sub-aspek dengan nilai terendah dari seluruh komponen</strong> bila penilaian sudah terisi. Anda juga dapat menambah sub-aspek manual tanpa menunggu penilaian. Isian disimpan otomatis pada madrasah dan periode ini.
       </div>
 
       <form id="pkbTambahForm" class="card card-body mb-3">
@@ -4389,8 +4389,8 @@ route('#/pkb/:kamadId/:periodeId', (root, params) => {
     });
 
     document.getElementById('btnRefreshPkb').addEventListener('click', () => {
-      if (!confirmAction('Perbarui 5 prioritas dari nilai terkini? Seluruh kegiatan dan prioritas lama tetap disimpan; sub-aspek baru akan ditambahkan.')) return;
-      const auto = window.identifikasiPrioritasPKB(kamad.id, periode.id, 5);
+      if (!confirmAction('Perbarui 3 prioritas terendah dari seluruh komponen? Seluruh kegiatan dan prioritas lama tetap disimpan; sub-aspek baru akan ditambahkan.')) return;
+      const auto = window.identifikasiPrioritasPKB(kamad.id, periode.id, 3);
       if (!auto.length) { toast('Belum ada nilai untuk dianalisis.', 'error'); return; }
       // Save existing user input first
       const old = window.PKB.forKamadPeriode(kamad.id, periode.id);
