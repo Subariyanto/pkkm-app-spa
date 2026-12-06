@@ -639,6 +639,20 @@
     return { success: false, reason: pkkmReason(o) };
   }
 
+  // Admin: edit profil akun. Username tidak boleh diubah karena menjadi bagian hash password.
+  async function adminEditAccount(accountId, fullname, madrasah, adminKey) {
+    var o = await pkkmApi('/admin/edit-account', {
+      method: 'POST',
+      body: { id: accountId, fullname: fullname, madrasah: madrasah },
+    });
+    if (o.data && o.data.ok) return { success: true, message: o.data.message || '' };
+    return {
+      success: false,
+      reason: pkkmReason(o),
+      message: (o.data && (o.data.message || o.data.error)) || '',
+    };
+  }
+
   // Admin: reset password akun
   async function adminResetAccountPassword(accountId, newPasswordHash, adminKey) {
     var o = await pkkmApi('/admin/reset-account-password', {
@@ -794,6 +808,7 @@
     adminRevokeAccount: adminRevokeAccount,
     adminReactivateAccount: adminReactivateAccount,
     adminDeleteAccount: adminDeleteAccount,
+    adminEditAccount: adminEditAccount,
     adminResetAccountPassword: adminResetAccountPassword,
     // Admin
     adminGenerateCode: adminGenerateCode,

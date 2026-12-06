@@ -563,6 +563,7 @@
   function renderAccountActions(a, isCard) {
     var id = esc(a.id);
     var btns = '';
+    btns += '<button class="btn btn-sm btn-outline-info" data-acc-edit="' + id + '" title="Edit Akun"><i class="bi bi-pencil"></i>' + (isCard ? ' Edit Akun' : '') + '</button>';
     btns += '<button class="btn btn-sm btn-outline-primary" data-acc-reset-pw="' + id + '" title="Reset Password"><i class="bi bi-key"></i>' + (isCard ? ' Reset PW' : '') + '</button>';
     if (a.status === 'active') {
       btns += '<button class="btn btn-sm btn-outline-warning" data-acc-revoke="' + id + '" title="Nonaktifkan Akun"><i class="bi bi-pause-circle"></i>' + (isCard ? ' Nonaktifkan' : '') + '</button>';
@@ -594,6 +595,14 @@
 
   function bindAccountActions(container) {
     var key = sessionStorage.getItem(ADMIN_KEY_STORAGE);
+
+    container.querySelectorAll('[data-acc-edit]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-acc-edit');
+        var a = allAccounts.find(function (x) { return String(x.id) === String(id); });
+        if (a) showEditAccountModal(a);
+      });
+    });
 
     container.querySelectorAll('[data-acc-revoke]').forEach(function (btn) {
       btn.addEventListener('click', async function () {
@@ -645,6 +654,59 @@
         if (r.success) { toast('Password akun berhasil direset.', 'success'); btn.disabled = false; btn.innerHTML = '<i class="bi bi-key"></i> Reset PW'; }
         else { toast('Gagal: ' + (r.reason || 'unknown'), 'danger'); btn.disabled = false; btn.innerHTML = '<i class="bi bi-key"></i> Reset PW'; }
       });
+    });
+  }
+
+  function showEditAccountModal(account) {
+    var overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9998;display:flex;align-items:center;justify-content:center;padding:16px;';
+    var html = '<div class="card shadow" style="max-width:520px;width:100%;max-height:90vh;overflow-y:auto;">';
+    html += '<div class="card-header d-flex justify-content-between align-items-center"><h6 class="mb-0"><i class="bi bi-pencil"></i> Edit Akun</h6><button type="button" class="btn-close" data-edit-account-close></button></div>';
+    html += '<form id="editAccountForm"><div class="card-body">';
+    html += '<div class="mb-3"><label class="form-label">Username</label><input class="form-control" value="' + esc(account.username || '') + '" readonly><div class="form-text">Username tidak dapat diubah karena digunakan dalam hash password.</div></div>';
+    html += '<div class="mb-3"><label class="form-label">Kode Lisensi</label><input class="form-control" value="' + esc(account.license_code || '') + '" readonly></div>';
+    html += '<div class="mb-3"><label class="form-label" for="editAccountFullname">Nama Lengkap <span class="text-danger">*</span></label><input id="editAccountFullname" class="form-control" maxlength="200" required value="' + esc(account.fullname || '') + '"></div>';
+    html += '<div class="mb-0"><label class="form-label" for="editAccountMadrasah">Madrasah</label><input id="editAccountMadrasah" class="form-control" maxlength="200" value="' + esc(account.madrasah || '') + '"></div>';
+    html += '<div id="editAccountError" class="alert alert-danger py-2 mt-3 mb-0" style="display:none"></div>';
+    html += '</div><div class="card-footer d-flex justify-content-end gap-2"><button type="button" class="btn btn-outline-secondary" data-edit-account-close>Batal</button><button type="submit" class="btn btn-primary" id="btnSaveAccount"><i class="bi bi-check-lg"></i> Simpan</button></div></form></div>';
+    overlay.innerHTML = html;
+    document.body.appendChild(overlay);
+
+    var submitting = false;
+    function close() { if (!submitting) overlay.remove(); }
+    overlay.querySelectorAll('[data-edit-account-close]').forEach(function (btn) { btn.addEventListener('click', close); });
+    overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); });
+
+    overlay.querySelector('#editAccountForm').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      if (submitting) return;
+      var fullname = overlay.querySelector('#editAccountFullname').value.trim();
+      var madrasah = overlay.querySelector('#editAccountMadrasah').value.trim();
+      var error = overlay.querySelector('#editAccountError');
+      error.style.display = 'none'; error.textContent = '';
+      if (!fullname) { error.textContent = 'Nama lengkap wajib diisi.'; error.style.display = ''; return; }
+      if (fullname.length > 200) { error.textContent = 'Nama lengkap maksimal 200 karakter.'; error.style.display = ''; return; }
+      if (madrasah.length > 200) { error.textContent = 'Madrasah maksimal 200 karakter.'; error.style.display = ''; return; }
+
+      submitting = true;
+      var saveBtn = overlay.querySelector('#btnSaveAccount');
+      saveBtn.disabled = true; saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Menyimpan...';
+      try {
+        var key = sessionStorage.getItem(ADMIN_KEY_STORAGE);
+        var r = await window.SupabaseSync.adminEditAccount(account.id, fullname, madrasah, key);
+        if (r.success) {
+          overlay.remove();
+          toast(r.message || 'Akun berhasil diperbarui.', 'success');
+          await reloadAccounts();
+          return;
+        }
+        error.textContent = r.message || ('Gagal: ' + (r.reason || 'unknown'));
+      } catch (err) {
+        error.textContent = (err && err.message) || 'Gagal memperbarui akun.';
+      }
+      error.style.display = '';
+      submitting = false;
+      saveBtn.disabled = false; saveBtn.innerHTML = '<i class="bi bi-check-lg"></i> Simpan';
     });
   }
 
