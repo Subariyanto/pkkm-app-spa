@@ -46,6 +46,18 @@ const path=require('node:path');
   assert.equal(await page.locator('#editAccountCredentials').isVisible(),true);
   await page.fill('#editAccountPassword','12345');
   await page.fill('#editAccountPasswordConfirm','12345');
+  for (const id of ['editAccountPassword','editAccountPasswordConfirm']) {
+    const button = page.locator('[data-account-password-toggle="'+id+'"]');
+    assert.equal(await page.locator('#'+id).getAttribute('type'),'password');
+    await button.click();
+    assert.equal(await page.locator('#'+id).getAttribute('type'),'text');
+    assert.equal(await button.getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('#'+id).inputValue(),'12345');
+    await button.click();
+    assert.equal(await page.locator('#'+id).getAttribute('type'),'password');
+    assert.equal(await button.getAttribute('aria-pressed'),'false');
+  }
+
   await page.click('#btnSaveAccount');
   await page.waitForFunction(()=>document.getElementById('editAccountError').textContent.includes('minimal 6'));
   assert.equal((await page.evaluate(()=>window.calls.length)),1);

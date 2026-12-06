@@ -665,8 +665,8 @@
     html += '<form id="editAccountForm" novalidate><div class="card-body">';
     html += '<div class="mb-3"><label class="form-label" for="editAccountUsername">Username <span class="text-danger">*</span></label><input id="editAccountUsername" class="form-control" minlength="4" maxlength="100" required value="' + esc(account.username || '') + '"><div class="form-text">Username dinormalisasi menjadi huruf kecil. Jika username diubah, buat password baru agar hash login tetap sesuai. Perubahan ini tidak menghapus data login atau lisensi.</div></div>';
     html += '<div id="editAccountCredentials" class="border rounded p-3 mb-3" style="display:none"><div class="small fw-semibold mb-2">Password baru untuk username baru</div>';
-    html += '<div class="mb-2"><label class="form-label" for="editAccountPassword">Password Baru <span class="text-danger">*</span></label><input id="editAccountPassword" type="password" class="form-control" minlength="6" autocomplete="new-password"><div class="form-text">Minimal 6 karakter.</div></div>';
-    html += '<div><label class="form-label" for="editAccountPasswordConfirm">Konfirmasi Password Baru <span class="text-danger">*</span></label><input id="editAccountPasswordConfirm" type="password" class="form-control" minlength="6" autocomplete="new-password"></div></div>';
+    html += '<div class="mb-2"><label class="form-label" for="editAccountPassword">Password Baru <span class="text-danger">*</span></label><div class="input-group"><input id="editAccountPassword" type="password" class="form-control" minlength="6" autocomplete="new-password"><button type="button" class="btn btn-outline-secondary" data-account-password-toggle="editAccountPassword" aria-label="Tampilkan password" aria-pressed="false" title="Tampilkan password"><i class="bi bi-eye" aria-hidden="true"></i></button></div><div class="form-text">Minimal 6 karakter.</div></div>';
+    html += '<div><label class="form-label" for="editAccountPasswordConfirm">Konfirmasi Password Baru <span class="text-danger">*</span></label><div class="input-group"><input id="editAccountPasswordConfirm" type="password" class="form-control" minlength="6" autocomplete="new-password"><button type="button" class="btn btn-outline-secondary" data-account-password-toggle="editAccountPasswordConfirm" aria-label="Tampilkan password" aria-pressed="false" title="Tampilkan password"><i class="bi bi-eye" aria-hidden="true"></i></button></div></div></div>';
     html += '<div class="mb-3"><label class="form-label">Kode Lisensi</label><input class="form-control" value="' + esc(account.license_code || '') + '" readonly></div>';
     html += '<div class="mb-3"><label class="form-label" for="editAccountFullname">Nama Lengkap <span class="text-danger">*</span></label><input id="editAccountFullname" class="form-control" maxlength="200" required value="' + esc(account.fullname || '') + '"></div>';
     html += '<div class="mb-0"><label class="form-label" for="editAccountMadrasah">Madrasah</label><input id="editAccountMadrasah" class="form-control" maxlength="200" value="' + esc(account.madrasah || '') + '"></div>';
@@ -679,6 +679,19 @@
     function close() { if (!submitting) overlay.remove(); }
     overlay.querySelectorAll('[data-edit-account-close]').forEach(function (btn) { btn.addEventListener('click', close); });
     overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); });
+
+    overlay.querySelectorAll('[data-account-password-toggle]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var input = overlay.querySelector('#' + btn.getAttribute('data-account-password-toggle'));
+        var show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        var label = show ? 'Sembunyikan password' : 'Tampilkan password';
+        btn.setAttribute('aria-label', label);
+        btn.setAttribute('title', label);
+        btn.setAttribute('aria-pressed', String(show));
+        btn.innerHTML = '<i class="bi ' + (show ? 'bi-eye-slash' : 'bi-eye') + '" aria-hidden="true"></i>';
+      });
+    });
 
     var originalUsername = String(account.username || '').trim().toLowerCase();
     var usernameInput = overlay.querySelector('#editAccountUsername');
