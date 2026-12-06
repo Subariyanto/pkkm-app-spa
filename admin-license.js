@@ -662,8 +662,11 @@
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9998;display:flex;align-items:center;justify-content:center;padding:16px;';
     var html = '<div class="card shadow" style="max-width:520px;width:100%;max-height:90vh;overflow-y:auto;">';
     html += '<div class="card-header d-flex justify-content-between align-items-center"><h6 class="mb-0"><i class="bi bi-pencil"></i> Edit Akun</h6><button type="button" class="btn-close" data-edit-account-close></button></div>';
-    html += '<form id="editAccountForm"><div class="card-body">';
-    html += '<div class="mb-3"><label class="form-label">Username</label><input class="form-control" value="' + esc(account.username || '') + '" readonly><div class="form-text">Username tidak dapat diubah karena digunakan dalam hash password.</div></div>';
+    html += '<form id="editAccountForm" novalidate><div class="card-body">';
+    html += '<div class="mb-3"><label class="form-label" for="editAccountUsername">Username <span class="text-danger">*</span></label><input id="editAccountUsername" class="form-control" minlength="4" maxlength="100" required value="' + esc(account.username || '') + '"><div class="form-text">Username dinormalisasi menjadi huruf kecil. Jika username diubah, buat password baru agar hash login tetap sesuai. Perubahan ini tidak menghapus data login atau lisensi.</div></div>';
+    html += '<div id="editAccountCredentials" class="border rounded p-3 mb-3" style="display:none"><div class="small fw-semibold mb-2">Password baru untuk username baru</div>';
+    html += '<div class="mb-2"><label class="form-label" for="editAccountPassword">Password Baru <span class="text-danger">*</span></label><input id="editAccountPassword" type="password" class="form-control" minlength="6" autocomplete="new-password"><div class="form-text">Minimal 6 karakter.</div></div>';
+    html += '<div><label class="form-label" for="editAccountPasswordConfirm">Konfirmasi Password Baru <span class="text-danger">*</span></label><input id="editAccountPasswordConfirm" type="password" class="form-control" minlength="6" autocomplete="new-password"></div></div>';
     html += '<div class="mb-3"><label class="form-label">Kode Lisensi</label><input class="form-control" value="' + esc(account.license_code || '') + '" readonly></div>';
     html += '<div class="mb-3"><label class="form-label" for="editAccountFullname">Nama Lengkap <span class="text-danger">*</span></label><input id="editAccountFullname" class="form-control" maxlength="200" required value="' + esc(account.fullname || '') + '"></div>';
     html += '<div class="mb-0"><label class="form-label" for="editAccountMadrasah">Madrasah</label><input id="editAccountMadrasah" class="form-control" maxlength="200" value="' + esc(account.madrasah || '') + '"></div>';
@@ -677,13 +680,36 @@
     overlay.querySelectorAll('[data-edit-account-close]').forEach(function (btn) { btn.addEventListener('click', close); });
     overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); });
 
+    var originalUsername = String(account.username || '').trim().toLowerCase();
+    var usernameInput = overlay.querySelector('#editAccountUsername');
+    var credentialsBox = overlay.querySelector('#editAccountCredentials');
+    var passwordInput = overlay.querySelector('#editAccountPassword');
+    var passwordConfirmInput = overlay.querySelector('#editAccountPasswordConfirm');
+    function normalizedUsername() { return usernameInput.value.trim().toLowerCase(); }
+    function syncCredentialFields() {
+      var changed = normalizedUsername() !== originalUsername;
+      credentialsBox.style.display = changed ? '' : 'none';
+      passwordInput.required = changed;
+      passwordConfirmInput.required = changed;
+      if (!changed) { passwordInput.value = ''; passwordConfirmInput.value = ''; }
+    }
+    usernameInput.addEventListener('input', syncCredentialFields);
+    syncCredentialFields();
+
     overlay.querySelector('#editAccountForm').addEventListener('submit', async function (e) {
       e.preventDefault();
       if (submitting) return;
       var fullname = overlay.querySelector('#editAccountFullname').value.trim();
       var madrasah = overlay.querySelector('#editAccountMadrasah').value.trim();
+      var username = normalizedUsername();
+      var usernameChanged = username !== originalUsername;
+      var password = passwordInput.value;
+      var passwordConfirm = passwordConfirmInput.value;
       var error = overlay.querySelector('#editAccountError');
       error.style.display = 'none'; error.textContent = '';
+      if (username.length < 4 || username.length > 100) { error.textContent = 'Username harus 4–100 karakter.'; error.style.display = ''; return; }
+      if (usernameChanged && password.length < 6) { error.textContent = 'Password baru minimal 6 karakter untuk mengubah username.'; error.style.display = ''; return; }
+      if (usernameChanged && password !== passwordConfirm) { error.textContent = 'Konfirmasi password baru tidak cocok.'; error.style.display = ''; return; }
       if (!fullname) { error.textContent = 'Nama lengkap wajib diisi.'; error.style.display = ''; return; }
       if (fullname.length > 200) { error.textContent = 'Nama lengkap maksimal 200 karakter.'; error.style.display = ''; return; }
       if (madrasah.length > 200) { error.textContent = 'Madrasah maksimal 200 karakter.'; error.style.display = ''; return; }
@@ -693,10 +719,14 @@
       saveBtn.disabled = true; saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Menyimpan...';
       try {
         var key = sessionStorage.getItem(ADMIN_KEY_STORAGE);
-        var r = await window.SupabaseSync.adminEditAccount(account.id, fullname, madrasah, key);
+        var credentials = null;
+        if (usernameChanged) credentials = { username: username, password_hash: await accountHashLocal(username, password) };
+        var r = await window.SupabaseSync.adminEditAccount(account.id, fullname, madrasah, key, null, credentials);
         if (r.success) {
           overlay.remove();
-          toast(r.message || 'Akun berhasil diperbarui.', 'success');
+          toast(usernameChanged
+            ? (r.message || 'Akun berhasil diperbarui. Gunakan username dan password baru pada login berikutnya.')
+            : (r.message || 'Akun berhasil diperbarui.'), 'success');
           await reloadAccounts();
           return;
         }

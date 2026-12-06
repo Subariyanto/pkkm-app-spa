@@ -639,11 +639,18 @@
     return { success: false, reason: pkkmReason(o) };
   }
 
-  // Admin: edit profil akun. Username tidak boleh diubah karena menjadi bagian hash password.
-  async function adminEditAccount(accountId, fullname, madrasah, adminKey) {
+  // Admin: edit profil akun, dengan kredensial baru opsional pada argumen ke-6.
+  // Argumen ke-5 dipertahankan sebagai slot kompatibilitas; hanya username dan
+  // password_hash yang boleh disalin dari credentials ke body API.
+  async function adminEditAccount(accountId, fullname, madrasah, adminKey, options, credentials) {
+    var body = { id: accountId, fullname: fullname, madrasah: madrasah };
+    if (credentials && typeof credentials === 'object') {
+      if (Object.prototype.hasOwnProperty.call(credentials, 'username')) body.username = credentials.username;
+      if (Object.prototype.hasOwnProperty.call(credentials, 'password_hash')) body.password_hash = credentials.password_hash;
+    }
     var o = await pkkmApi('/admin/edit-account', {
       method: 'POST',
-      body: { id: accountId, fullname: fullname, madrasah: madrasah },
+      body: body,
     });
     if (o.data && o.data.ok) return { success: true, message: o.data.message || '' };
     return {
