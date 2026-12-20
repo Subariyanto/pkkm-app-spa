@@ -1979,7 +1979,6 @@ route('#/rekap', (root) => {
                 <td>
                   <div class="fw-semibold">${escapeHTML(r.k.nama)}</div>
                   <div class="text-tiny text-muted">${escapeHTML(r.k.nama_madrasah||'-')} &middot; ${escapeHTML(r.k.jenjang||'-')}</div>
-                  ${r.sessions.some(s => s.penilai_nama) ? `<div class="text-tiny text-primary"><i class="bi bi-person-check"></i> ${escapeHTML(r.sessions.filter(s => s.penilai_nama).map(s => s.penilai_nama).join(' · '))}</div>` : ''}
                 </td>
                 ${window.PKKM_KOMPONEN.map(k => {
                   const d = detail?.find(x => x.code === k.code);
