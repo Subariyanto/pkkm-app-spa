@@ -335,7 +335,7 @@ async function render() {
   setActiveNav(routeHash);
   syncAuthUI();
   if (window.PKKMAggregate && window.PKKMAggregate.active()
-      && !/^#\/(?:$|backup$|rekap[^/]*(?:\/|$)|agregat\/|riwayat\/|cetak(?:\/|$))/.test(routeHash)) {
+      && !/^#\/(?:$|kamad$|backup$|rekap[^/]*(?:\/|$)|agregat\/|riwayat\/|cetak(?:\/|$))/.test(routeHash)) {
     root.innerHTML = '<div class="alert alert-info">Rekap Gabungan bersifat baca saja untuk menjaga data tetap utuh. <a href="#/backup">Buka Backup</a> untuk kembali ke Data Lokal, atau <a href="#/rekap-kkma?p=all">lihat Rekap KKM</a>.</div>';
     return;
   }
@@ -561,6 +561,13 @@ route('#/kamad', (root) => {
     }
   }));
   wireKamadImport();
+  if (window.PKKMAggregate && window.PKKMAggregate.active()) {
+    // Display all merged identities, but do not offer mutation actions.
+    for (const selector of ['#btnOpenImportKamad', '#btnWipeMadrasah', '#btnAddKamad', '[data-action="del-kamad"]', 'a[title="Edit"]']) {
+      root.querySelectorAll(selector).forEach(el => el.remove());
+    }
+    root.querySelector('#kamadImportModal')?.remove();
+  }
 });
 
 function cetakIdentitasKamad(k) {
