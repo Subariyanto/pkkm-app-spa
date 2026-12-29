@@ -349,7 +349,7 @@ async function render() {
         if (window.PKKMAggregate && window.PKKMAggregate.active()) {
           const banner = document.createElement('div');
           banner.className = 'alert alert-info d-flex justify-content-between align-items-center no-print';
-          banner.innerHTML = '<span><strong>Rekap Gabungan aktif</strong> — tersimpan di perangkat (IndexedDB), baca saja. Data lokal asli tetap aman. Gunakan Backup untuk mengunduh gabungan.</span><button class="btn btn-sm btn-outline-primary">Kembali ke Data Lokal</button>';
+          banner.innerHTML = '<span><strong>Rekap Gabungan aktif</strong> — salinan perangkat (IndexedDB), baca saja. Untuk cadangan server, buka Backup → Simpan Gabungan ke Server. Data lokal asli tetap aman.</span><button class="btn btn-sm btn-outline-primary">Kembali ke Data Lokal</button>';
           banner.querySelector('button').onclick = async () => {
             try { await window.PKKMAggregate.exit(); navigate('#/'); }
             catch (e) { toast(e.message, 'error'); }
@@ -4853,6 +4853,12 @@ route('#/rekap-kabupaten', (root) => {
 route('#/backup', (root) => {
   root.innerHTML = `
     <div class="page-header"><h5><i class="bi bi-cloud-arrow-down"></i> Backup &amp; Restore</h5></div><button id="btnResumeAggregate" class="btn btn-outline-info btn-sm mb-3">Buka Rekap Gabungan Tersimpan</button>
+    <div class="card mb-3"><div class="card-header">Arsip Gabungan di Server</div><div class="card-body">
+      <p class="text-tiny">Simpan hasil gabungan ke akun server ini agar dapat dibuka dari perangkat lain dengan akun yang sama. Terpisah dari data penilaian pengawas. Menyimpan lagi akan mengganti arsip gabungan server milik akun ini.</p>
+      <button id="btnSaveAggregateServer" class="btn btn-primary btn-sm">Simpan Gabungan ke Server</button>
+      <button id="btnLoadAggregateServer" class="btn btn-outline-primary btn-sm">Buka Gabungan dari Server</button>
+      <div id="aggregateServerStatus" class="text-tiny mt-2" aria-live="polite">Belum ada konfirmasi penyimpanan server pada halaman ini.</div>
+    </div></div>
     <div class="row g-3">
       <div class="col-md-6">
         <div class="card h-100">
@@ -4922,6 +4928,25 @@ route('#/backup', (root) => {
     </div>
   `;
 
+  async function aggregateServerAction(action) {
+    const save = $('#btnSaveAggregateServer'), load = $('#btnLoadAggregateServer');
+    const status = $('#aggregateServerStatus');
+    save.disabled = load.disabled = true;
+    status.textContent = action === 'save' ? 'Mengirim gabungan ke server… Tunggu konfirmasi berhasil.' : 'Mengambil gabungan dari server…';
+    try {
+      const result = action === 'save' ? await window.PKKMAggregate.saveServer() : await window.PKKMAggregate.loadServer();
+      status.textContent = 'Berhasil ' + (action === 'save' ? 'disimpan ke' : 'dibuka dari') + ' server. ' + (result.saved_at || '');
+      toast(action === 'save' ? 'Gabungan berhasil tersimpan di server.' : 'Gabungan server berhasil dibuka.');
+      if (action === 'load') setTimeout(() => navigate('#/rekap-kkma?p=all'), 600);
+    } catch (e) {
+      status.textContent = 'Belum berhasil: ' + e.message + ' Data perangkat tetap tersimpan.';
+      toast(e.message, 'error');
+    } finally { save.disabled = load.disabled = false; }
+  }
+  $('#btnSaveAggregateServer').onclick = () => {
+    if (confirmAction('Simpan gabungan ke server? Arsip gabungan sebelumnya pada akun ini akan diganti.')) aggregateServerAction('save');
+  };
+  $('#btnLoadAggregateServer').onclick = () => aggregateServerAction('load');
   $('#btnResumeAggregate').addEventListener('click', async () => {
     try { await window.PKKMAggregate.resume(); navigate('#/rekap-kkma?p=all'); }
     catch (e) { toast(e.message, 'error'); }
