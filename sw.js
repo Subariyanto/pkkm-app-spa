@@ -1,6 +1,6 @@
 // sw.js - Service worker for PKKM SPA
 // Strategy: network-first for app code, cache-first for static assets.
-const CACHE_VERSION = 'pkkm-v69-2026-12-29-gabung-json-cepat';
+const CACHE_VERSION = 'pkkm-v70-2026-12-29-large-recap';
 
 // Berkas INTI (kode aplikasi) TIDAK boleh pernah diambil dari cache.
 // Sejarah: service worker sempat menyajikan admin-license.js versi lama
@@ -16,6 +16,7 @@ const NO_CACHE = [
   'cloudSync.js',
   'license.js',
   'db.js',
+  'aggregate-store.js',
   'tools.js',
   'sw.js',
 ];
@@ -24,6 +25,7 @@ const NETWORK_FIRST = [
   'index.html',
   'app.js',
   'db.js',
+  'aggregate-store.js',
   'tools.js',
   'instrumen.js',
   'instrumen-ra.js',
@@ -49,6 +51,7 @@ const PRECACHE = [
   './instrumen-mi-v3.js',
   './instrumen_pdf.js',
   './db.js',
+  './aggregate-store.js',
   './tools.js',
   './excel_export.js',
   './laporan_lengkap.js',

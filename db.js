@@ -26,14 +26,24 @@ const PKKM_VIEW_SCOPE = {
 };
 function pkkmViewActive() { return !!(window.__PKKM_VIEW && window.__PKKM_VIEW.data); }
 
+const pkkmLoadCache = new Map();
+window.pkkmClearReadCache = () => { pkkmLoadCache.clear(); if (window.resetPKKMCalculationIndexes) window.resetPKKMCalculationIndexes(); };
+window.addEventListener('storage', () => window.pkkmClearReadCache());
 function pLoad(key, def) {
   if (pkkmViewActive() && PKKM_VIEW_SCOPE[key]) {
     const v = window.__PKKM_VIEW.data[PKKM_VIEW_SCOPE[key]];
     return v == null ? def : v;
   }
+  if (window.PKKMAggregate && window.PKKMAggregate.active()) {
+    const scope = Object.keys(PKKM_KEYS).find(s => PKKM_KEYS[s] === key);
+    if (scope) return window.__PKKM_AGGREGATE.data[scope] == null ? def : window.__PKKM_AGGREGATE.data[scope];
+  }
   try {
+    if (pkkmLoadCache.has(key)) return pkkmLoadCache.get(key);
     const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : def;
+    const value = raw ? JSON.parse(raw) : def;
+    pkkmLoadCache.set(key, value);
+    return value;
   } catch (e) {
     console.error('localStorage load error:', key, e);
     return def;
@@ -41,6 +51,11 @@ function pLoad(key, def) {
 }
 
 function pSave(key, val) {
+  if (window.PKKMAggregate && window.PKKMAggregate.active()) {
+    throw new Error('Rekap gabungan bersifat baca saja. Kembali ke Data Lokal untuk mengubah penilaian.');
+  }
+  pkkmLoadCache.delete(key);
+  if (window.resetPKKMCalculationIndexes) window.resetPKKMCalculationIndexes();
   if (pkkmViewActive() && PKKM_VIEW_SCOPE[key]) {
     console.warn('Mode lihat server: perubahan tidak disimpan', key);
     return false;
@@ -412,9 +427,61 @@ const Penilaian = {
 
 // === Skor (per indikator) ======================================
 // indikator_id format: "PM_1.1_1" (komponen_code + aspek_kode + ind_no)
+// Storage keeps dataset references stable between writes. Index each dataset once;
+// pSave/restore must call this hook even when the same array was mutated in place.
+let pkkmScoreIndexes = new WeakMap();
+let pkkmCalculationIndexes = new WeakMap();
+window.resetPKKMCalculationIndexes = function () {
+  pkkmScoreIndexes = new WeakMap();
+  pkkmCalculationIndexes = new WeakMap();
+};
+
+function scoreIndexForPenilaian(penilaian_id) {
+  const rows = pLoad(PKKM_KEYS.skor, []);
+  let index = pkkmScoreIndexes.get(rows);
+  if (!index) {
+    index = new Map();
+    for (const row of rows) {
+      // Map considers NaN equal to itself, whereas the old strict comparisons do not.
+      if (row.penilaian_id !== row.penilaian_id) continue;
+      let assessment = index.get(row.penilaian_id);
+      if (!assessment) {
+        assessment = { rows: [], indikator: new Map(), aspek: new Map() };
+        index.set(row.penilaian_id, assessment);
+      }
+      assessment.rows.push(row);
+      // Preserve Array.find's first-match semantics, including legacy duplicates.
+      if (row.indikator_id === row.indikator_id && !assessment.indikator.has(row.indikator_id)) {
+        assessment.indikator.set(row.indikator_id, row);
+      }
+      if (row.aspek_id === row.aspek_id && !assessment.aspek.has(row.aspek_id)) {
+        assessment.aspek.set(row.aspek_id, row);
+      }
+    }
+    pkkmScoreIndexes.set(rows, index);
+  }
+  return penilaian_id === penilaian_id ? index.get(penilaian_id) : undefined;
+}
+
+// Header lookups used repeatedly by recap calculations, without sorting kamad rows.
+function calculationRecord(key, id) {
+  const rows = pLoad(key, []);
+  let index = pkkmCalculationIndexes.get(rows);
+  if (!index) {
+    index = new Map();
+    for (const row of rows) {
+      if (row.id === row.id && !index.has(row.id)) index.set(row.id, row);
+    }
+    pkkmCalculationIndexes.set(rows, index);
+  }
+  return id === id ? (index.get(id) || null) : null;
+}
+
 const Skor = {
   forPenilaian(penilaian_id) {
-    return pLoad(PKKM_KEYS.skor, []).filter(s => s.penilaian_id === penilaian_id);
+    const assessment = scoreIndexForPenilaian(penilaian_id);
+    // Keep the public API's independent array (rows themselves remain shared).
+    return assessment ? assessment.rows.slice() : [];
   },
   set(penilaian_id, indikator_id, fields) {
     const all = pLoad(PKKM_KEYS.skor, []);
@@ -424,11 +491,13 @@ const Skor = {
     pSave(PKKM_KEYS.skor, all);
   },
   get(penilaian_id, indikator_id) {
-    return pLoad(PKKM_KEYS.skor, []).find(s => s.penilaian_id === penilaian_id && s.indikator_id === indikator_id) || null;
+    const assessment = scoreIndexForPenilaian(penilaian_id);
+    return assessment && indikator_id === indikator_id ? (assessment.indikator.get(indikator_id) || null) : null;
   },
   // Legacy compat: lookup by aspek_id (skor lama v1)
   getLegacyByAspek(penilaian_id, aspek_id) {
-    return pLoad(PKKM_KEYS.skor, []).find(s => s.penilaian_id === penilaian_id && s.aspek_id === aspek_id) || null;
+    const assessment = scoreIndexForPenilaian(penilaian_id);
+    return assessment && aspek_id === aspek_id ? (assessment.aspek.get(aspek_id) || null) : null;
   },
 };
 
@@ -547,9 +616,9 @@ const Meta = {
 // Indikator yang tidak relevan untuk RA (mis. laboratorium) tidak dihitung di penyebut.
 function isRAPenilaian(penilaian_id) {
   try {
-    const pen = Penilaian.get(penilaian_id);
+    const pen = calculationRecord(PKKM_KEYS.penilaian, penilaian_id);
     if (!pen) return false;
-    const kamad = Kamad.get(pen.kamad_id);
+    const kamad = calculationRecord(PKKM_KEYS.kamad, pen.kamad_id);
     return !!(kamad && kamad.jenjang === 'RA');
   } catch (e) { return false; }
 }
@@ -568,13 +637,13 @@ function hitungNilaiAspek(penilaian_id, komponenCode, aspekKode) {
   const a = k.aspek.find(x => x.kode === aspekKode);
   if (!a) return { nilai: 0, total: 0, terisi: 0, sumSkor: 0 };
   const raSkip = isRAPenilaian(penilaian_id);
-  const skorRows = Skor.forPenilaian(penilaian_id);
+  const assessment = scoreIndexForPenilaian(penilaian_id);
   let sum = 0, terisi = 0, totalEff = 0;
   for (const ind of a.indikator) {
     const id = `${k.code}_${a.kode}_${ind.no}`;
     if (raSkip && isRAIndikatorSkip(id)) continue; // indikator RA-skip tidak masuk penyebut
     totalEff++;
-    const row = skorRows.find(s => s.indikator_id === id);
+    const row = assessment && assessment.indikator.get(id);
     if (row && typeof row.skor === 'number' && row.skor > 0) {
       sum += row.skor;
       terisi++;
@@ -616,9 +685,9 @@ function hitungNilaiAkhir(penilaian_id) {
   // Cek apakah periode ini tahunan (Tahun 1/2/3/formatif/sumatif) — jika ya, komponen HK tidak dinilai
   let skipHK = false;
   try {
-    const pen = Penilaian.get(penilaian_id);
+    const pen = calculationRecord(PKKM_KEYS.penilaian, penilaian_id);
     if (pen) {
-      const periode = Periode.get(pen.periode_id);
+      const periode = calculationRecord(PKKM_KEYS.periode, pen.periode_id);
       if (periode && periode.type !== 'tahun_4') skipHK = true;
     }
   } catch (e) { /* fallback: include semua komponen */ }
@@ -630,9 +699,9 @@ function hitungNilaiAkhir(penilaian_id) {
   let kompList = window.PKKM_KOMPONEN;
   if (window._findKomponenByPenilaian) {
     try {
-      const p = Penilaian.get(penilaian_id);
+      const p = calculationRecord(PKKM_KEYS.penilaian, penilaian_id);
       if (p) {
-        const km = Kamad.get(p.kamad_id);
+        const km = calculationRecord(PKKM_KEYS.kamad, p.kamad_id);
         const list = window.getInstrumenByJenjang && window.getInstrumenByJenjang(km && km.jenjang);
         if (list && list.length) kompList = list;
       }
@@ -656,9 +725,9 @@ function progressPenilaian(penilaian_id) {
   // Untuk penilaian tahunan, indikator komponen HK tidak masuk hitungan progress
   let skipHK = false;
   try {
-    const pen = Penilaian.get(penilaian_id);
+    const pen = calculationRecord(PKKM_KEYS.penilaian, penilaian_id);
     if (pen) {
-      const periode = Periode.get(pen.periode_id);
+      const periode = calculationRecord(PKKM_KEYS.periode, pen.periode_id);
       if (periode && periode.type !== 'tahun_4') skipHK = true;
     }
   } catch (e) { /* fallback */ }
@@ -668,9 +737,9 @@ function progressPenilaian(penilaian_id) {
   // Total indikator sadar-jenjang: pakai instrumen sesuai jenjang kamad penilaian ini
   let kompList = window.PKKM_KOMPONEN || [];
   try {
-    const p = Penilaian.get(penilaian_id);
+    const p = calculationRecord(PKKM_KEYS.penilaian, penilaian_id);
     if (p) {
-      const km = Kamad.get(p.kamad_id);
+      const km = calculationRecord(PKKM_KEYS.kamad, p.kamad_id);
       const list = window.getInstrumenByJenjang && window.getInstrumenByJenjang(km && km.jenjang);
       if (list && list.length) kompList = list;
     }
@@ -780,22 +849,40 @@ function backupAll() {
   return out;
 }
 
-function restoreAll(payload) {
+async function restoreAll(payload) {
   if (!payload || payload.schema !== 'pkkm_v1') throw new Error('Format backup tidak valid (schema mismatch).');
   const d = payload.data || {};
-  if (d.kamad) pSave(PKKM_KEYS.kamad, d.kamad);
-  if (d.periode) pSave(PKKM_KEYS.periode, d.periode);
-  if (d.penilaian) pSave(PKKM_KEYS.penilaian, d.penilaian);
-  if (d.skor) pSave(PKKM_KEYS.skor, d.skor);
-  if (d.meta) pSave(PKKM_KEYS.meta, d.meta);
-  if (d.instrumen_overrides) pSave(PKKM_KEYS.instrumen_overrides, d.instrumen_overrides);
-  // pkb bersifat opsional: backup lama (sebelum v20261025f) tidak memuatnya,
-  // jadi hanya ditulis bila kuncinya benar-benar ada agar data PKB tidak terhapus.
-  if (Array.isArray(d.pkb)) pSave(PKKM_KEYS.pkb, d.pkb);
+  if (JSON.stringify(d).length > 3 * 1048576 || (window.PKKMAggregate && window.PKKMAggregate.active())) {
+    if (!window.PKKMAggregate) throw new Error('Modul penyimpanan besar belum dimuat. Muat ulang aplikasi.');
+    await window.PKKMAggregate.save(d);
+    window.pkkmClearReadCache();
+    return true;
+  }
+  // Pre-serialize all values; roll back every key if localStorage quota fails.
+  const writes = Object.keys(PKKM_KEYS).filter(scope => d[scope] != null)
+    .map(scope => [PKKM_KEYS[scope], JSON.stringify(d[scope])]);
+  const previous = writes.map(([key]) => [key, localStorage.getItem(key)]);
+  try {
+    for (const [key, value] of writes) localStorage.setItem(key, value);
+  } catch (error) {
+    for (const [key, value] of previous) {
+      if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value);
+    }
+    window.pkkmClearReadCache();
+    throw new Error('Data belum disimpan: penyimpanan browser penuh. Data lama dipertahankan.');
+  }
+  window.pkkmClearReadCache();
+  for (const scope of Object.keys(PKKM_KEYS)) {
+    if (d[scope] != null && window.CloudSyncPkkm && window.CloudSyncPkkm.onSet) {
+      try { window.CloudSyncPkkm.onSet(PKKM_KEYS[scope], d[scope]); } catch (e) { console.warn(e); }
+    }
+  }
   return true;
 }
 
-function wipeAll() {
+async function wipeAll() {
+  if (window.PKKMAggregate) await window.PKKMAggregate.clear();
+  window.pkkmClearReadCache();
   for (const k of Object.values(PKKM_KEYS)) localStorage.removeItem(k);
 }
 

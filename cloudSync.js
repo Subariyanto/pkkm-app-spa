@@ -59,7 +59,7 @@
     } catch (e) { return null; }
   }
   function writeLocal(scope, val) {
-    try { localStorage.setItem(KEY_OF[scope], JSON.stringify(val)); return true; }
+    try { localStorage.setItem(KEY_OF[scope], JSON.stringify(val)); if (window.pkkmClearReadCache) window.pkkmClearReadCache(); return true; }
     catch (e) { console.warn('[CloudSync] gagal tulis lokal', scope, e.message); return false; }
   }
 
@@ -167,6 +167,7 @@
 
   // ---------- tarik ----------
   function hydrate() {
+    if (window.PKKMAggregate && window.PKKMAggregate.active()) return Promise.resolve({ ok: false, reason: 'aggregate-readonly' });
     if (!canSync()) return Promise.resolve({ ok: false, reason: 'not-applicable' });
     var me = username();
     var ow = owner();

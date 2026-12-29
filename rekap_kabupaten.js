@@ -445,13 +445,11 @@
     catch (e) { return 0; }
   }
 
-  function applyPlan(plan) {
-    window.restoreAll({
-      schema: 'pkkm_v1',
-      version: window.PKKM_VERSION || '2.0.0',
-      exported_at: window.nowLocal(),
-      data: plan.data,
-    });
+  async function applyPlan(plan) {
+    if (!window.PKKMAggregate) throw new Error('Modul penyimpanan gabungan belum dimuat. Muat ulang aplikasi.');
+    await window.PKKMAggregate.save(plan.data);
+    if (window.pkkmClearReadCache) window.pkkmClearReadCache();
+    return true;
   }
 
   // ---------- data rekap ----------
@@ -969,7 +967,7 @@
       btnApply.disabled = true;
       btnApply.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Menggabung…';
       try {
-        applyPlan(_state.plan);
+        await applyPlan(_state.plan);
         window.toast('Berkas berhasil digabung.');
         _state.plan = null;
         setTimeout(() => { if (typeof window.render === 'function') window.render(); }, 400);

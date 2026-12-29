@@ -324,6 +324,8 @@ function navigate(hash) {
 }
 
 async function render() {
+  if (window.PKKMAggregate) await window.PKKMAggregate.ready;
+  if (window.pkkmClearReadCache) window.pkkmClearReadCache();
   const hash = location.hash || '#/';
   const routeHash = hash.split('?')[0];
   const root = $('#appRoot');
@@ -332,6 +334,11 @@ async function render() {
   if (window.__PKKM_VIEW && !/^#\/(rekap-kabupaten|agregat\/)/.test(routeHash)) window.__PKKM_VIEW = null;
   setActiveNav(routeHash);
   syncAuthUI();
+  if (window.PKKMAggregate && window.PKKMAggregate.active()
+      && !/^#\/(?:$|backup$|rekap[^/]*(?:\/|$)|agregat\/|riwayat\/|cetak(?:\/|$))/.test(routeHash)) {
+    root.innerHTML = '<div class="alert alert-info">Rekap Gabungan bersifat baca saja untuk menjaga data tetap utuh. <a href="#/backup">Buka Backup</a> untuk kembali ke Data Lokal, atau <a href="#/rekap-kkma?p=all">lihat Rekap KKM</a>.</div>';
+    return;
+  }
   for (const r of routes) {
     const m = routeHash.match(r.re);
     if (m) {
@@ -339,6 +346,16 @@ async function render() {
       r.params.forEach((p, i) => params[p] = decodeURIComponent(m[i+1]));
       try {
         await r.handler(root, params);
+        if (window.PKKMAggregate && window.PKKMAggregate.active()) {
+          const banner = document.createElement('div');
+          banner.className = 'alert alert-info d-flex justify-content-between align-items-center no-print';
+          banner.innerHTML = '<span><strong>Rekap Gabungan aktif</strong> — tersimpan di perangkat (IndexedDB), baca saja. Data lokal asli tetap aman. Gunakan Backup untuk mengunduh gabungan.</span><button class="btn btn-sm btn-outline-primary">Kembali ke Data Lokal</button>';
+          banner.querySelector('button').onclick = async () => {
+            try { await window.PKKMAggregate.exit(); navigate('#/'); }
+            catch (e) { toast(e.message, 'error'); }
+          };
+          root.prepend(banner);
+        }
       } catch (e) {
         console.error(e);
         root.innerHTML = `<div class="alert alert-danger">Error: ${escapeHTML(e.message)}</div>`;
@@ -4828,7 +4845,7 @@ route('#/rekap-kabupaten', (root) => {
 
 route('#/backup', (root) => {
   root.innerHTML = `
-    <div class="page-header"><h5><i class="bi bi-cloud-arrow-down"></i> Backup &amp; Restore</h5></div>
+    <div class="page-header"><h5><i class="bi bi-cloud-arrow-down"></i> Backup &amp; Restore</h5></div><button id="btnResumeAggregate" class="btn btn-outline-info btn-sm mb-3">Buka Rekap Gabungan Tersimpan</button>
     <div class="row g-3">
       <div class="col-md-6">
         <div class="card h-100">
@@ -4898,6 +4915,10 @@ route('#/backup', (root) => {
     </div>
   `;
 
+  $('#btnResumeAggregate').addEventListener('click', async () => {
+    try { await window.PKKMAggregate.resume(); navigate('#/rekap-kkma?p=all'); }
+    catch (e) { toast(e.message, 'error'); }
+  });
   $('#btnExport').addEventListener('click', () => {
     const data = backupAll();
     const blob = new Blob([JSON.stringify(data, null, 2)], { type:'application/json' });
@@ -4916,7 +4937,7 @@ route('#/backup', (root) => {
     try {
       const text = await f.text();
       const json = JSON.parse(text);
-      restoreAll(json);
+      await restoreAll(json);
       toast('Data berhasil di-restore.');
       setTimeout(() => navigate('#/'), 600);
     } catch (e) {
@@ -4997,7 +5018,7 @@ route('#/backup', (root) => {
       </div>
       ${rp.warnings.length ? `<div class="alert alert-warning py-2 text-tiny mt-2 mb-0">${rp.warnings.slice(0, 8).map(gbEsc).join('<br>')}${rp.warnings.length > 8 ? '<br>…' : ''}</div>` : ''}
       <div class="text-tiny text-muted mt-2">Jika digabung ke perangkat ini: +${dev.added.kamad} madrasah, +${dev.added.penilaian} penilaian, +${dev.added.skor} skor baru, ${dev.filled.skor} skor dilengkapi.</div>
-      ${Number(mb) > 4 ? `<div class="alert alert-warning py-2 text-tiny mt-2 mb-0"><i class="bi bi-exclamation-triangle"></i> Ukuran hasil gabungan <strong>${mb} MB</strong> — melebihi batas penyimpanan browser (±5–10 MB). Gunakan <strong>Download JSON Gabungan</strong> dan simpan berkasnya; tombol "Gabung ke Data Perangkat Ini" kemungkinan gagal karena penyimpanan penuh.</div>` : ''}
+      ${Number(mb) > 4 ? `<div class="alert alert-warning py-2 text-tiny mt-2 mb-0"><i class="bi bi-exclamation-triangle"></i> Ukuran hasil gabungan <strong>${mb} MB</strong> — menggunakan penyimpanan besar IndexedDB, bukan batas localStorage. Klik <strong>Gabung ke Data Perangkat Ini</strong> untuk menyimpan di penyimpanan besar IndexedDB, lalu buka Rekap KKM/Kabupaten. Data lokal asli tidak ditimpa. Simpan juga Download JSON Gabungan sebagai cadangan.</div>` : ''}
     `;
     $('#gbDownload').disabled = false;
     $('#gbApply').disabled = false;
@@ -5027,24 +5048,26 @@ route('#/backup', (root) => {
     toast('File JSON gabungan diunduh.');
   });
 
-  $('#gbApply').addEventListener('click', () => {
+  $('#gbApply').addEventListener('click', async () => {
     if (!gb.toDevice) { toast('Lakukan pratinjau dulu.', 'error'); return; }
     const rp = gb.toDevice.report;
     if (!confirmAction(`Gabungkan ${rp.files.length} file ke data perangkat ini?\n\n+${rp.added.kamad} madrasah, +${rp.added.penilaian} penilaian, +${rp.added.skor} skor.\n\nDisarankan Download Backup JSON dulu.`)) return;
     try {
-      window.PKKMMerge.applyPlan(gb.toDevice);
+      $('#gbApply').disabled = true;
+      await window.PKKMMerge.applyPlan(gb.toDevice);
       toast('File berhasil digabung ke data perangkat ini.');
       gbReset();
       setTimeout(() => navigate('#/'), 600);
     } catch (e) {
+      $('#gbApply').disabled = false;
       toast('Gagal menggabung: ' + e.message, 'error');
     }
   });
 
-  $('#btnWipe').addEventListener('click', () => {
+  $('#btnWipe').addEventListener('click', async () => {
     if (!confirmAction('Hapus SEMUA data PKKM? Tindakan ini tidak bisa diurungkan.')) return;
     if (!confirmAction('Yakin? Pastikan sudah backup.')) return;
-    wipeAll();
+    await wipeAll();
     toast('Semua data dihapus.');
     setTimeout(() => navigate('#/'), 600);
   });
@@ -5070,10 +5093,10 @@ route('#/hapus-data', (root) => {
         </div>
       </div>
     </div>`;
-  $('#btnWipeDataPage').addEventListener('click', () => {
+  $('#btnWipeDataPage').addEventListener('click', async () => {
     if (!confirmAction('Hapus SEMUA data PKKM pada perangkat ini? Tindakan ini tidak bisa diurungkan.')) return;
     if (!confirmAction('Konfirmasi terakhir: semua data kepala madrasah, penilaian, skor, bukti, dan pengaturan akan dihapus permanen. Lanjutkan?')) return;
-    wipeAll();
+    await wipeAll();
     toast('Semua data PKKM berhasil dihapus.');
     setTimeout(() => navigate('#/'), 600);
   });
@@ -5263,7 +5286,11 @@ render();
 // Dijalankan setelah render pertama. Memasang badge status, menarik data
 // dari server bila perangkat ini baru, dan mengirim perubahan berikutnya.
 try {
-  if (window.CloudSyncPkkm && CloudSyncPkkm.start) CloudSyncPkkm.start();
+  if (window.CloudSyncPkkm && CloudSyncPkkm.start) {
+    Promise.resolve(window.PKKMAggregate && window.PKKMAggregate.ready).then(() => {
+      if (!(window.PKKMAggregate && window.PKKMAggregate.active())) CloudSyncPkkm.start();
+    });
+  }
 } catch (e) { console.warn('CloudSyncPkkm start gagal:', e && e.message); }
 
 // Service worker register (PWA)
