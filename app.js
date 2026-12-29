@@ -4942,10 +4942,21 @@ route('#/backup', (root) => {
     if (!M) { toast('Modul gabung belum termuat. Refresh halaman.', 'error'); return; }
     const files = Array.from($('#gbFiles').files || []);
     if (files.length < 2) { toast('Pilih minimal 2 file JSON untuk digabung.', 'error'); return; }
+    // Beri tanda proses supaya pengguna tahu file banyak sedang dihitung.
+    const btnPrev = $('#gbPreview');
+    btnPrev.disabled = true;
+    btnPrev.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Memproses…';
+    gbBox.innerHTML = `<div class="text-tiny text-muted"><span class="spinner-border spinner-border-sm"></span> Membaca &amp; menggabung ${files.length} file…</div>`;
+    await new Promise((r) => setTimeout(r, 30)); // biar browser sempat menggambar spinner
     const entries = [], errors = [];
-    for (const f of files) {
-      try { entries.push(M.readPayload(f.name, await f.text())); }
-      catch (e) { errors.push(e.message); }
+    try {
+      for (const f of files) {
+        try { entries.push(M.readPayload(f.name, await f.text())); }
+        catch (e) { errors.push(e.message); }
+      }
+    } finally {
+      btnPrev.disabled = false;
+      btnPrev.innerHTML = '<i class="bi bi-search"></i> Pratinjau';
     }
     if (errors.length) {
       gbBox.innerHTML = `<div class="alert alert-danger py-2 text-tiny mb-0"><strong>File tidak dapat dibaca:</strong><ul class="mb-0">${errors.map(m => `<li>${gbEsc(m)}</li>`).join('')}</ul></div>`;
@@ -4986,6 +4997,7 @@ route('#/backup', (root) => {
       </div>
       ${rp.warnings.length ? `<div class="alert alert-warning py-2 text-tiny mt-2 mb-0">${rp.warnings.slice(0, 8).map(gbEsc).join('<br>')}${rp.warnings.length > 8 ? '<br>…' : ''}</div>` : ''}
       <div class="text-tiny text-muted mt-2">Jika digabung ke perangkat ini: +${dev.added.kamad} madrasah, +${dev.added.penilaian} penilaian, +${dev.added.skor} skor baru, ${dev.filled.skor} skor dilengkapi.</div>
+      ${Number(mb) > 4 ? `<div class="alert alert-warning py-2 text-tiny mt-2 mb-0"><i class="bi bi-exclamation-triangle"></i> Ukuran hasil gabungan <strong>${mb} MB</strong> — melebihi batas penyimpanan browser (±5–10 MB). Gunakan <strong>Download JSON Gabungan</strong> dan simpan berkasnya; tombol "Gabung ke Data Perangkat Ini" kemungkinan gagal karena penyimpanan penuh.</div>` : ''}
     `;
     $('#gbDownload').disabled = false;
     $('#gbApply').disabled = false;

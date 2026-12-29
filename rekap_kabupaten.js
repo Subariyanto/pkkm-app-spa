@@ -128,6 +128,10 @@
   // ---------- rencana penggabungan (tanpa menyimpan) ----------
   // opts.emptyBase = true → gabung berkas-berkas saja (tanpa data perangkat ini),
   // dipakai menu Backup untuk membuat satu berkas JSON gabungan.
+  //
+  // CATATAN PERFORMA: menggabung puluhan berkas (ratusan ribu baris skor) tidak
+  // boleh memakai findIndex berulang di dalam loop — itu O(n²) dan bisa membuat
+  // tab macet bermenit-menit. Semua pencocokan memakai Map indeks O(1).
   function planMerge(entries, mode, opts) {
     opts = opts || {};
     const cur = opts.emptyBase ? { data: {} } : window.backupAll();
@@ -156,6 +160,78 @@
       warnings: [],
     };
 
+    // --- indeks pencocokan (first-wins, sama persis dengan findIndex lama) ---
+    const idxKamadNsm = new Map();
+    const idxKamadPair = new Map();
+    const idxKamadNama = new Map();
+    const idxKamadNamaNoNsm = new Map();
+    const idxKamadId = new Map();
+    const idxPeriodeKey = new Map();
+    const idxPeriodeLabel = new Map();
+    const idxPen = new Map();
+    const idxPenId = new Map();
+    const idxSkor = new Map();
+    const idxPkb = new Map();
+
+    const setFirst = (map, key, val) => { if (!map.has(key)) map.set(key, val); };
+    const periodeKeyOf = (p) => [p.tahun, p.semester || '1', p.type || 'sumatif'].join('|');
+    const penKeyOf = (kamadId, periodeId, role) => kamadId + '|' + periodeId + '|' + (role || 'pengawas_1');
+    const skorKeyOf = (penId, indId) => penId + '|' + indId;
+    const pkbKeyOf = (kamadId, periodeId, sub) => kamadId + '|' + periodeId + '|' + (sub || '');
+
+    const indexKamad = (k, i) => {
+      const nsm = String(k.nsm || '').trim();
+      if (nsm) setFirst(idxKamadNsm, nsm, i);
+      const nm = norm(k.nama_madrasah);
+      const pr = norm(k.nama);
+      setFirst(idxKamadPair, nm + '\u0001' + pr, i);
+      if (nm) {
+        setFirst(idxKamadNama, nm, i);
+        if (!nsm) setFirst(idxKamadNamaNoNsm, nm, i);
+      }
+      if (k.id != null) setFirst(idxKamadId, k.id, i);
+    };
+    const indexPeriode = (p, i) => {
+      setFirst(idxPeriodeKey, periodeKeyOf(p), i);
+      if (p.label) setFirst(idxPeriodeLabel, norm(p.label), i);
+    };
+    const indexPen = (p, i) => {
+      setFirst(idxPen, penKeyOf(p.kamad_id, p.periode_id, p.role), i);
+      if (p.id != null) setFirst(idxPenId, p.id, i);
+    };
+    const indexSkor = (s, i) => {
+      setFirst(idxSkor, skorKeyOf(s.penilaian_id, s.indikator_id || s.aspek_id || ''), i);
+    };
+    const indexPkb = (b, i) => {
+      setFirst(idxPkb, pkbKeyOf(b.kamad_id, b.periode_id, b.sub_aspek_kode || ''), i);
+    };
+
+    base.kamad.forEach(indexKamad);
+    base.periode.forEach(indexPeriode);
+    base.penilaian.forEach(indexPen);
+    base.skor.forEach(indexSkor);
+    base.pkb.forEach(indexPkb);
+
+    const findKamadIdx = (k) => {
+      const nsm = String(k.nsm || '').trim();
+      if (nsm) { const i = idxKamadNsm.get(nsm); if (i != null) return i; }
+      const nm = norm(k.nama_madrasah);
+      const pr = norm(k.nama);
+      let i = idxKamadPair.get(nm + '\u0001' + pr);
+      if (i != null) return i;
+      if (nm) {
+        i = nsm ? idxKamadNamaNoNsm.get(nm) : idxKamadNama.get(nm);
+        if (i != null) return i;
+      }
+      return -1;
+    };
+    const findPeriodeIdx = (p) => {
+      let i = idxPeriodeKey.get(periodeKeyOf(p));
+      if (i != null) return i;
+      if (p.label) { i = idxPeriodeLabel.get(norm(p.label)); if (i != null) return i; }
+      return -1;
+    };
+
     for (const entry of entries) {
       const info = describeFile(entry);
       report.files.push(info);
@@ -171,10 +247,11 @@
       // -- periode --
       const periodeMap = {};
       for (const p of fPeriode) {
-        let idx = findPeriodeIndex(base.periode, p);
+        const idx = findPeriodeIdx(p);
         if (idx < 0) {
           const obj = Object.assign({}, p, { id: ++maxPeriode });
           base.periode.push(obj);
+          indexPeriode(obj, base.periode.length - 1);
           periodeMap[p.id] = obj.id;
           report.added.periode++;
         } else {
@@ -186,10 +263,11 @@
       // -- kamad --
       const kamadMap = {};
       for (const k of fKamad) {
-        let idx = findKamadIndex(base.kamad, k);
+        const idx = findKamadIdx(k);
         if (idx < 0) {
           const obj = Object.assign({}, k, { id: ++maxKamad });
           base.kamad.push(obj);
+          indexKamad(obj, base.kamad.length - 1);
           kamadMap[k.id] = obj.id;
           report.added.kamad++;
         } else {
@@ -207,14 +285,15 @@
           report.warnings.push(`${entry.name}: 1 penilaian dilewati (kamad/periode tidak ikut di berkas).`);
           continue;
         }
-        let idx = findPenilaianIndex(base.penilaian, kamadId, periodeId, p.role);
-        if (idx < 0) {
+        const idx = idxPen.get(penKeyOf(kamadId, periodeId, p.role));
+        if (idx == null) {
           const obj = Object.assign({}, p, {
             id: ++maxPen,
             kamad_id: kamadId,
             periode_id: periodeId,
           });
           base.penilaian.push(obj);
+          indexPen(obj, base.penilaian.length - 1);
           penMap[p.id] = obj.id;
           report.added.penilaian++;
         } else {
@@ -242,9 +321,11 @@
         }
         const indId = s.indikator_id || s.aspek_id || '';
         if (!indId) continue;
-        const idx = base.skor.findIndex((x) => x.penilaian_id === penId && (x.indikator_id || x.aspek_id || '') === indId);
-        if (idx < 0) {
-          base.skor.push(Object.assign({}, s, { penilaian_id: penId }));
+        const idx = idxSkor.get(skorKeyOf(penId, indId));
+        if (idx == null) {
+          const obj = Object.assign({}, s, { penilaian_id: penId });
+          base.skor.push(obj);
+          indexSkor(obj, base.skor.length - 1);
           report.added.skor++;
           continue;
         }
@@ -282,8 +363,10 @@
         } else {
           report.skipped.skor++;
           if (report.conflicts.length < 200) {
-            const kam = base.kamad.find((x) => x.id === penIdKamad(base, penId));
-            const pen = base.penilaian.find((x) => x.id === penId);
+            const penIdx = idxPenId.get(penId);
+            const pen = penIdx != null ? base.penilaian[penIdx] : null;
+            const kamIdx = pen ? idxKamadId.get(pen.kamad_id) : null;
+            const kam = kamIdx != null ? base.kamad[kamIdx] : null;
             report.conflicts.push({
               sumber: entry.name,
               madrasah: kam ? (kam.nama_madrasah || kam.nama) : '-',
@@ -305,15 +388,15 @@
           continue;
         }
         const sub = b.sub_aspek_kode || '';
-        const idx = base.pkb.findIndex((x) => x.kamad_id === kamadId
-          && x.periode_id === periodeId
-          && (x.sub_aspek_kode || '') === sub);
-        if (idx < 0) {
-          base.pkb.push(Object.assign({}, b, {
+        const idx = idxPkb.get(pkbKeyOf(kamadId, periodeId, sub));
+        if (idx == null) {
+          const obj = Object.assign({}, b, {
             id: ++maxPkb,
             kamad_id: kamadId,
             periode_id: periodeId,
-          }));
+          });
+          base.pkb.push(obj);
+          indexPkb(obj, base.pkb.length - 1);
           report.added.pkb++;
         } else if (mode === 'safe') {
           report.skipped.pkb++;
