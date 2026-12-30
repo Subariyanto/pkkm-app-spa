@@ -2598,11 +2598,12 @@ route('#/rekap-agregat', (root) => {
     return;
   }
   const token = (location.hash.match(/[?&]p=([^&]+)/) || [])[1];
-  const selectedId = Number(token) || periodeList[0].id;
-  const periode = Periode.get(selectedId) || periodeList[0];
+  const allPeriods = !token || token === 'all';
+  const selectedId = allPeriods ? null : (Number(token) || periodeList[0].id);
+  const periode = allPeriods ? null : (Periode.get(selectedId) || periodeList[0]);
   const rows = Kamad.list().map(k => ({
     kamad: k,
-    sessions: Penilaian.forKamadPeriode(k.id, periode.id),
+    sessions: allPeriods ? Penilaian.forKamad(k.id) : Penilaian.forKamadPeriode(k.id, periode.id),
   }));
   root.innerHTML = `
     <div class="page-header flex-wrap gap-2">
@@ -2610,21 +2611,24 @@ route('#/rekap-agregat', (root) => {
       <div class="d-flex gap-2 align-items-center">
         <label class="text-tiny text-white mb-0" for="rekapAgregatPeriode">Periode:</label>
         <select class="form-select form-select-sm" id="rekapAgregatPeriode">
-          ${periodeList.map(p => `<option value="${p.id}" ${p.id === periode.id ? 'selected' : ''}>${escapeHTML(p.label)}${p.kamad_id != null ? ` — ${escapeHTML(Kamad.get(Number(p.kamad_id))?.nama_madrasah || '')}` : ' — Bersama'}</option>`).join('')}
+          <option value="all" ${allPeriods ? 'selected' : ''}>Semua Periode (rata-rata)</option>
+          ${periodeList.map(p => `<option value="${p.id}" ${p.id === periode?.id ? 'selected' : ''}>${escapeHTML(p.label)}${p.kamad_id != null ? ` — ${escapeHTML(Kamad.get(Number(p.kamad_id))?.nama_madrasah || '')}` : ' — Bersama'}</option>`).join('')}
         </select>
       </div>
     </div>
-    <div class="alert alert-info py-2 text-tiny">Pilih kepala madrasah untuk melihat rincian agregat penilaian multi-penilai.</div>
+    <div class="alert alert-info py-2 text-tiny">${allPeriods ? "Semua periode: nilai adalah rata-rata agregat tiap periode. Jumlah penilai adalah jumlah sesi lintas periode. Pilih tombol periode untuk melihat rinciannya." : "Pilih kepala madrasah untuk melihat rincian agregat penilaian multi-penilai."}</div>
     <div class="card"><div class="card-body p-0"><div class="table-responsive">
       <table class="table table-sm table-hover mb-0 align-middle">
         <thead class="table-light"><tr><th>#</th><th>Kepala Madrasah / Madrasah</th><th class="text-center">Jumlah Penilai</th><th class="text-center">Nilai Agregat</th><th class="text-center">Aksi</th></tr></thead>
         <tbody>${rows.map((r,i) => {
-          const agg = r.sessions.length ? hitungNilaiAgregat(r.kamad.id, periode.id) : null;
+          const periodIds = allPeriods ? [...new Set(r.sessions.map(s => s.periode_id))] : [periode.id];
+          const results = periodIds.map(pid => ({ pid, agg: hitungNilaiAgregat(r.kamad.id, pid) })).filter(x => x.agg);
+          const agg = results.length ? { nilaiAgregat: results.reduce((sum,x) => sum + x.agg.nilaiAgregat, 0) / results.length } : null;
           return `<tr><td>${i+1}</td>
             <td><div class="fw-semibold">${escapeHTML(r.kamad.nama || '-')}</div><div class="text-tiny text-muted">${escapeHTML(r.kamad.nama_madrasah || '-')}</div></td>
             <td class="text-center">${r.sessions.length || '-'}</td>
             <td class="text-center fw-semibold">${agg ? fmtNilai(agg.nilaiAgregat) : '-'}</td>
-            <td class="text-center">${r.sessions.length ? `<a class="btn btn-sm btn-outline-primary" href="#/agregat/${r.kamad.id}/${periode.id}"><i class="bi bi-eye"></i> Detail</a>` : '<span class="text-muted text-tiny">Belum ada penilaian</span>'}</td>
+            <td class="text-center">${r.sessions.length ? `${results.map(x => `<a class="btn btn-sm btn-outline-primary mb-1" href="#/agregat/${r.kamad.id}/${x.pid}"><i class="bi bi-eye"></i> ${allPeriods ? escapeHTML(Periode.get(x.pid)?.label || 'Periode ' + x.pid) : 'Detail'}</a>`).join(' ')}` : '<span class="text-muted text-tiny">Belum ada penilaian</span>'}</td>
           </tr>`;
         }).join('')}</tbody>
       </table>
