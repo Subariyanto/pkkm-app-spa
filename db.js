@@ -259,7 +259,11 @@ const Periode = {
   },
   listForKamad(kamadId) {
     const id = Number(kamadId);
-    return this.list().filter(p => p.kamad_id == null || Number(p.kamad_id) === id);
+    // Legacy merged backups can retain a source-device kamad_id on shared
+    // periods. Assessment foreign keys are authoritative for existing results.
+    const used = new Set(pLoad(PKKM_KEYS.penilaian, [])
+      .filter(p => Number(p.kamad_id) === id).map(p => p.periode_id));
+    return this.list().filter(p => p.kamad_id == null || Number(p.kamad_id) === id || used.has(p.id));
   },
   get(id) { return pLoad(PKKM_KEYS.periode, []).find(x => x.id === id) || null; },
   create(data) {
